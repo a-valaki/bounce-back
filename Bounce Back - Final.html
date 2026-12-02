@@ -1,0 +1,3809 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+    <meta name="description" content="Bounce Back is a terminal-themed arcade hack game. Get knocked back, recover control, and turn every bounce into a comeback.">
+    <meta name="theme-color" content="#0d0d12">
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='24' fill='%2300ffcc'/%3E%3Cpath d='M28 18l18 14-18 14V36H14V28h14z' fill='%2336a3ff'/%3E%3C/svg%3E">
+    <title>Bounce Back</title>
+    <style>
+        body {
+            background-color: #0d0d12;
+            color: #00ffcc;
+            font-family: 'Courier New', Courier, monospace;
+            width: 100vw;
+            height: 100vh;
+            height: 100dvh;
+            margin: 0;
+            overflow: hidden;
+            user-select: none;
+            -webkit-user-select: none;
+            overscroll-behavior: none;
+            touch-action: none;
+        }
+        button:focus-visible, select:focus-visible {
+            outline: 3px solid #fff;
+            outline-offset: 3px;
+            box-shadow: 0 0 0 5px rgba(54, 163, 255, 0.65);
+        }
+        body.cursor-hidden, body.cursor-hidden * { cursor: none !important; }
+        #game-container {
+            position: fixed;
+            inset: 0;
+            width: 100vw;
+            height: 100vh;
+            height: 100dvh;
+            box-sizing: border-box;
+            border: 2px solid #00ffcc;
+            box-shadow: inset 0 0 25px rgba(0, 255, 204, 0.18);
+            background-color: #000000;
+        }
+        #crt-btn, #fullscreen-btn, #reset-progress-btn, #copy-result-btn {
+            border-color: #36a3ff;
+            color: #36a3ff;
+            font-size: 11px;
+            padding: 6px 10px;
+            min-height: 36px;
+        }
+        #reset-progress-btn { border-color: #ff3366; color: #ff6688; }
+        #game-container.labyrinth {
+            border-color: #36a3ff;
+            box-shadow: inset 0 0 25px rgba(54, 163, 255, 0.2);
+        }
+        @media (prefers-reduced-motion: reduce) {
+            *, *::before, *::after {
+                scroll-behavior: auto !important;
+                transition: none !important;
+                animation: none !important;
+            }
+            body.critical-time #critical-vignette {
+                display: block;
+                opacity: var(--reduced-vignette-opacity, 0.42);
+            }
+        }
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            touch-action: none;
+        }
+        #return-menu-btn {
+            display: none;
+            margin-left: 10px;
+            border-color: #36a3ff;
+            color: #36a3ff;
+            font-size: 11px;
+            padding: 6px 9px;
+            pointer-events: auto;
+        }
+        #ui {
+            position: fixed;
+            z-index: 2;
+            top: max(8px, env(safe-area-inset-top));
+            left: 50%;
+            transform: translateX(-50%);
+            max-width: calc(100vw - 32px);
+            box-sizing: border-box;
+            margin: 0;
+            padding: 8px 18px;
+            font-size: 18px;
+            text-align: center;
+            line-height: 1.45;
+            min-height: 64px;
+            background: rgba(5, 8, 12, 0.68);
+            border: 1px solid rgba(0, 255, 204, 0.45);
+            text-shadow: 0 1px 3px #000, 0 0 6px currentColor;
+            pointer-events: none;
+        }
+        #pulse-hint {
+            display: block;
+            min-height: 0;
+            color: #ffcc33;
+            font-size: 11px;
+            opacity: 0;
+            transition: opacity var(--pulse-hint-fade-duration, 0.25s) ease;
+        }
+        #pulse-hint.visible { opacity: 1; }
+        body.labyrinth-mode #ui { border-color: rgba(54, 163, 255, 0.55); }
+        #timer { color: #fff; font-size: 22px; font-weight: bold; }
+        #status { color: #ffcc33; font-size: 13px; }
+        #combo-status, #pulse-status {
+            color: #36a3ff;
+            font-size: 11px;
+            line-height: 1.25;
+        }
+        #pulse-track {
+            width: 118px;
+            height: 4px;
+            margin: 2px auto 0;
+            border: 1px solid rgba(54, 163, 255, 0.75);
+            background: rgba(3, 10, 15, 0.8);
+        }
+        #pulse-status.ready { color: #00ffcc; font-weight: bold; text-shadow: 0 0 8px currentColor; }
+        #pulse-track.ready { border-color: #00ffcc; box-shadow: 0 0 9px rgba(0, 255, 204, 0.8); }
+        #pulse-fill.ready { background: #00ffcc; box-shadow: 0 0 8px #00ffcc; }
+        #pulse-btn.ready { border-color: #00ffcc; color: #00ffcc; box-shadow: 0 0 12px rgba(0, 255, 204, 0.7); }
+        #pulse-status.recharged, #pulse-track.recharged, #pulse-fill.recharged, #pulse-btn.recharged {
+            animation: pulse-ready-flash var(--pulse-ready-flash-cycle-duration, 0.6s) ease-in-out
+                var(--pulse-ready-flash-cycles, 3);
+        }
+        @keyframes pulse-ready-flash {
+            50% { color: #fff; border-color: #fff; box-shadow: 0 0 18px #00ffcc; text-shadow: 0 0 12px #00ffcc; }
+        }
+        #pulse-fill {
+            width: 100%;
+            height: 100%;
+            background: #36a3ff;
+            box-shadow: 0 0 6px #36a3ff;
+            transition: width var(--pulse-hud-refresh-duration, 0.1s) linear;
+        }
+        #map-status {
+            min-height: 17px;
+            color: #fff;
+            font-size: 12px;
+            font-weight: bold;
+            letter-spacing: 1px;
+            line-height: 1.35;
+            white-space: pre-line;
+        }
+        #progress-track {
+            width: 230px;
+            height: 6px;
+            margin: 3px auto 0;
+            border: 1px solid #00ffcc;
+            background: #071311;
+        }
+        #progress-fill {
+            width: 0;
+            height: 100%;
+            background: #00ffcc;
+            box-shadow: 0 0 8px #00ffcc;
+        }
+        #progress-fill.flash { animation: progress-flash 0.45s ease-out; }
+        #progress-track.flash { animation: track-flash 0.45s ease-out; }
+        @keyframes progress-flash {
+            50% { background: #fff; box-shadow: 0 0 16px #fff; }
+        }
+        @keyframes track-flash {
+            50% { border-color: #fff; box-shadow: 0 0 14px #fff; }
+        }
+        .hidden {
+            visibility: hidden;
+        }
+        #main-menu {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(10, 10, 15, 0.95);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+            padding: 20px;
+            box-sizing: border-box;
+            overflow-y: auto;
+            overscroll-behavior: contain;
+            touch-action: pan-y;
+        }
+        #end-screen {
+            position: absolute;
+            inset: 0;
+            display: none;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+            box-sizing: border-box;
+            background: rgba(10, 10, 15, 0.94);
+            text-align: center;
+            overflow-y: auto;
+            overscroll-behavior: contain;
+            touch-action: pan-y;
+        }
+        #end-screen h1 { color: #ff3366; }
+        #end-screen.won h1 { color: #00ffcc; }
+        #end-screen button + button { margin-top: 10px; }
+        #menu-help, #end-message, #end-stats, #menu-bests {
+            color: #aaa;
+            font-size: 12px;
+            line-height: 1.6;
+            margin: 0 0 20px;
+        }
+        #end-stats { color: #00ffcc; white-space: pre-line; }
+        #copy-result-status {
+            min-height: 1.4em;
+            color: #ffcc33;
+            font-size: 11px;
+        }
+        #about {
+            max-width: min(460px, calc(100vw - 32px));
+            margin: 0 0 12px;
+            color: #8999a4;
+            font-size: 10px;
+            line-height: 1.45;
+        }
+        #menu-bests { color: #36a3ff; margin: 0 0 14px; }
+        #storage-notice {
+            color: #ffcc33;
+            font-size: 10px;
+            margin: -8px 0 10px;
+        }
+        #achievement-list {
+            max-width: min(460px, calc(100vw - 32px));
+            margin: 0 0 10px;
+            color: #718693;
+            font-size: 10px;
+            line-height: 1.45;
+            white-space: pre-line;
+        }
+        #achievement-list .unlocked { color: #00ffcc; }
+        #classic-hint {
+            position: absolute;
+            top: calc(100% + 8px);
+            left: 50%;
+            width: max-content;
+            max-width: calc(100vw - 28px);
+            box-sizing: border-box;
+            padding: 5px 8px;
+            color: #d7fff7;
+            background: rgba(3, 10, 12, 0.78);
+            border: 1px solid rgba(0, 255, 204, 0.3);
+            font-size: 11px;
+            line-height: 1.35;
+            text-align: center;
+            text-shadow: 0 1px 3px #000;
+            transform: translateX(-50%);
+            opacity: 0;
+            transition: opacity 0.16s linear;
+            pointer-events: none;
+        }
+        #mini-map {
+            position: fixed;
+            z-index: 2;
+            display: none;
+            box-sizing: border-box;
+            border: 1px solid rgba(54, 163, 255, 0.7);
+            background: rgba(2, 8, 12, 0.72);
+            box-shadow: 0 0 10px rgba(54, 163, 255, 0.25);
+            image-rendering: pixelated;
+            pointer-events: none;
+            touch-action: none;
+        }
+        #noscript-message {
+            position: fixed;
+            z-index: 10;
+            inset: 20px;
+            display: grid;
+            place-items: center;
+            padding: 18px;
+            color: #ffcc33;
+            background: #080b10;
+            border: 1px solid #36a3ff;
+            text-align: center;
+        }
+        #pause-screen {
+            position: absolute;
+            inset: 0;
+            z-index: 7;
+            display: none;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 12px;
+            padding: 20px;
+            box-sizing: border-box;
+            background: rgba(3, 7, 12, 0.88);
+            text-align: center;
+        }
+        #pause-screen h1 { color: #ffcc33; }
+        #pause-screen button { min-width: 190px; }
+        #victory-cinematic, #level-clear-screen {
+            position: absolute;
+            inset: 0;
+            z-index: 6;
+            display: none;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 16px;
+            padding: 24px;
+            box-sizing: border-box;
+            background: rgba(2, 8, 12, 0.78);
+            color: #00ffcc;
+            text-align: center;
+        }
+        #victory-cinematic h1, #level-clear-screen h1 {
+            color: #00ffcc;
+            text-shadow: 0 0 12px rgba(0, 255, 204, 0.75);
+        }
+        #victory-output {
+            min-height: 112px;
+            color: #b6fff1;
+            font: bold 15px/1.9 "Courier New", monospace;
+            text-align: left;
+            white-space: pre-wrap;
+        }
+        #victory-prompt, #level-clear-stats {
+            color: #ffcc33;
+            font: 12px/1.6 "Courier New", monospace;
+            white-space: pre-line;
+        }
+        #critical-vignette, #crt-overlay {
+            position: fixed;
+            inset: 0;
+            z-index: 1;
+            display: none;
+            pointer-events: none;
+        }
+        #critical-vignette {
+            background: radial-gradient(ellipse at center, transparent 56%, rgba(255, 0, 35, 0.36) 100%);
+        }
+        body.critical-time #critical-vignette {
+            display: block;
+            animation: critical-pulse var(--critical-vignette-pulse-duration, 0.8s) ease-in-out infinite alternate;
+        }
+        @keyframes critical-pulse {
+            from { opacity: 0.35; }
+            to { opacity: 1; }
+        }
+        body.paused #critical-vignette,
+        body.paused #timer.critical {
+            animation-play-state: paused;
+        }
+        #crt-overlay {
+            background: repeating-linear-gradient(to bottom, rgba(80, 255, 200, 0.035) 0 1px, transparent 1px 4px);
+            opacity: 0.34;
+        }
+        body.crt-enabled #crt-overlay { display: block; }
+        #timer.critical {
+            color: #ff3355;
+            animation: timer-flash var(--critical-timer-flash-duration, 0.55s) step-end infinite;
+        }
+        #timer.time-bonus {
+            animation: timer-bonus-flash var(--time-bonus-flash-duration, 0.65s) ease-out;
+        }
+        #timer.critical.time-bonus {
+            animation: timer-flash var(--critical-timer-flash-duration, 0.55s) step-end infinite,
+                timer-bonus-flash var(--time-bonus-flash-duration, 0.65s) ease-out;
+        }
+        @keyframes timer-flash {
+            50% { opacity: 0.42; }
+        }
+        @keyframes timer-bonus-flash {
+            45% {
+                color: #00ffcc;
+                text-shadow: 0 0 16px #00ffcc;
+                transform: scale(1.15);
+            }
+        }
+        #achievement-toast {
+            position: fixed;
+            z-index: 3;
+            top: max(172px, calc(env(safe-area-inset-top) + 150px));
+            right: max(12px, env(safe-area-inset-right));
+            display: none;
+            max-width: min(240px, calc(100vw - 24px));
+            padding: 8px 11px;
+            color: #00ffcc;
+            background: rgba(3, 10, 12, 0.92);
+            border: 1px solid rgba(0, 255, 204, 0.7);
+            box-shadow: 0 0 12px rgba(0, 255, 204, 0.22);
+            font: bold 11px/1.4 "Courier New", monospace;
+            pointer-events: none;
+        }
+        #pulse-btn {
+            position: fixed;
+            z-index: 3;
+            left: max(142px, calc(env(safe-area-inset-left) + 128px));
+            bottom: max(30px, env(safe-area-inset-bottom));
+            display: none;
+            min-width: 94px;
+            min-height: 48px;
+            padding: 7px 10px;
+            border-color: #36a3ff;
+            color: #36a3ff;
+            font-size: 11px;
+            touch-action: none;
+        }
+        body.touch-enabled.game-active:not(.paused) #pulse-btn { display: block; }
+        h1 {
+            font-size: 28px;
+            margin: 0 0 10px 0;
+            text-shadow: 0 0 10px #00ffcc;
+            letter-spacing: 2px;
+        }
+        .subtitle {
+            font-size: 12px;
+            color: #ff3366;
+            margin-bottom: 35px;
+        }
+        .level-picker, .mode-picker {
+            display: grid;
+            gap: 8px;
+            margin: -18px 0 16px;
+            color: #00ffcc;
+            font-size: 12px;
+        }
+        select {
+            background: #080b10;
+            color: #00ffcc;
+            border: 1px solid #00ffcc;
+            padding: 8px 12px;
+            font: inherit;
+        }
+        button {
+            background-color: transparent;
+            color: #ff3366;
+            border: 2px solid #ff3366;
+            font-family: 'Courier New', Courier, monospace;
+            font-size: 16px;
+            font-weight: bold;
+            padding: 14px 28px;
+            min-height: 44px;
+            touch-action: manipulation;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+        button:hover {
+            background-color: #ff3366;
+            color: #000;
+            box-shadow: 0 0 15px rgba(255, 51, 102, 0.5);
+        }
+        .controls {
+            position: fixed;
+            z-index: 3;
+            left: 50%;
+            bottom: max(8px, env(safe-area-inset-bottom));
+            transform: translateX(-50%);
+            width: max-content;
+            max-width: calc(100vw - 24px);
+            box-sizing: border-box;
+            padding: 6px 10px;
+            font-size: 13px;
+            color: #888;
+            background: rgba(5, 8, 12, 0.86);
+            border: 1px solid #333;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-wrap: wrap;
+            gap: 8px;
+        }
+        .controls > span { pointer-events: none; }
+        #pause-btn, #mute-btn {
+            border-color: #36a3ff;
+            color: #36a3ff;
+            font-size: 11px;
+            padding: 6px 10px;
+            min-height: 36px;
+        }
+        #minimap-btn {
+            border-color: #00ffcc;
+            color: #00ffcc;
+            font-size: 11px;
+            padding: 6px 10px;
+            min-height: 36px;
+        }
+        #joystick {
+            position: fixed;
+            z-index: 3;
+            display: none;
+            left: max(14px, env(safe-area-inset-left));
+            bottom: max(14px, env(safe-area-inset-bottom));
+            width: 112px;
+            height: 112px;
+            border: 2px solid rgba(0, 255, 204, 0.55);
+            border-radius: 50%;
+            background: rgba(5, 18, 19, 0.58);
+            box-shadow: inset 0 0 18px rgba(0, 255, 204, 0.12);
+            touch-action: none;
+            pointer-events: auto;
+        }
+        #joystick-knob {
+            position: absolute;
+            left: 50%;
+            top: 50%;
+            width: 42px;
+            height: 42px;
+            border: 2px solid #00ffcc;
+            border-radius: 50%;
+            background: rgba(0, 255, 204, 0.24);
+            transform: translate(-50%, -50%);
+            pointer-events: none;
+        }
+        body.touch-enabled.game-active:not(.paused) #joystick { display: block; }
+        body.touch-enabled.game-active .controls {
+            left: auto;
+            right: max(12px, env(safe-area-inset-right));
+            bottom: max(142px, calc(env(safe-area-inset-bottom) + 132px));
+            transform: none;
+        }
+        body.touch-enabled .controls > span { display: none; }
+        body.touch-enabled #return-menu-btn { display: none !important; }
+        body.touch-enabled #ui { max-width: calc(100vw - 24px); }
+        @media (pointer: coarse) {
+            button { padding: 12px 18px; }
+        }
+        @media (pointer: coarse) and (orientation: landscape) {
+            #joystick { width: 88px; height: 88px; }
+            #joystick-knob { width: 34px; height: 34px; }
+            #pulse-btn {
+                left: max(112px, calc(env(safe-area-inset-left) + 100px));
+                min-width: 76px;
+                min-height: 40px;
+            }
+            body.touch-enabled.game-active .controls {
+                bottom: max(114px, calc(env(safe-area-inset-bottom) + 104px));
+            }
+            .controls { gap: 4px; padding: 4px; }
+            #pause-btn, #mute-btn, #minimap-btn, #crt-btn, #fullscreen-btn { padding: 4px 7px; }
+            #ui { font-size: 13px; padding: 4px 8px; }
+            #timer { font-size: 17px; }
+            #map-status { font-size: 10px; min-height: 13px; }
+        }
+        @media (max-height: 650px) {
+            #ui { padding: 5px 12px; font-size: 15px; }
+            #main-menu { padding: 12px; }
+            h1 { font-size: 23px; margin-bottom: 5px; }
+            .subtitle { margin-bottom: 10px; }
+            #menu-help { font-size: 10px; line-height: 1.35; margin-bottom: 10px; }
+            .level-picker, .mode-picker { gap: 4px; margin: 0 0 8px; font-size: 11px; }
+            select { padding: 5px 8px; }
+            button { font-size: 14px; padding: 9px 16px; }
+            .controls { margin-top: 8px; }
+            #joystick { width: 88px; height: 88px; }
+            #joystick-knob { width: 34px; height: 34px; }
+        }
+        @media (max-height: 420px) {
+            body.touch-enabled.game-active .controls {
+                bottom: max(114px, calc(env(safe-area-inset-bottom) + 104px));
+            }
+        }
+        #focus-indicator {
+            position: fixed;
+            z-index: 4;
+            top: max(8px, env(safe-area-inset-top));
+            left: 50%;
+            display: none;
+            min-height: 30px;
+            padding: 4px 9px;
+            border-color: rgba(0, 255, 204, 0.72);
+            color: #d7fff7;
+            background: rgba(3, 10, 12, 0.84);
+            font-size: 10px;
+            transform: translateX(-50%);
+        }
+        #focus-btn { display: none; }
+        body.game-active #focus-btn { display: inline-block; }
+        body.focus-mode.game-active #focus-indicator { display: block; }
+        body.focus-mode #ui,
+        body.focus-mode .controls,
+        body.focus-mode #mini-map,
+        body.focus-mode #critical-vignette,
+        body.focus-mode #crt-overlay,
+        body.focus-mode #achievement-toast { display: none !important; }
+        body.touch-enabled.focus-mode.game-active:not(.paused) #joystick,
+        body.touch-enabled.focus-mode.game-active:not(.paused) #pulse-btn { display: block !important; }
+    </style>
+</head>
+<body>
+    <noscript><div id="noscript-message">JAVASCRIPT REQUIRED // ENABLE SCRIPTING TO RUN THE GAME</div></noscript>
+
+    <div id="ui" class="hidden">
+        <div>TIME REMAINING: <span id="timer" aria-label="Time remaining">00:45</span></div>
+        <div><span id="mode-label">CLASSIC</span> | LEVEL <span id="level">1</span> | HACK PROGRESS: <span id="progress">0</span>%</div>
+        <div id="progress-track"><div id="progress-fill"></div></div>
+        <div id="map-status" aria-live="polite"></div>
+        <div id="status" aria-live="polite">CONTROL ACTIVE</div>
+        <div id="combo-status">BOUNCE COMBO: --</div>
+        <div id="pulse-status" aria-live="polite">PULSE: READY [SPACE]</div>
+        <div id="pulse-track"><div id="pulse-fill"></div></div>
+        <div id="pulse-hint" aria-live="polite"></div>
+        <div id="classic-hint">Stay inside the moving NODE. Hits bounce you, bounce back into the node for a bonus.</div>
+    </div>
+
+    <div id="game-container">
+        <canvas id="gameCanvas" width="400" height="400" aria-label="Bounce Back game arena"></canvas>
+
+        <div id="main-menu">
+            <h1>BOUNCE BACK</h1>
+            <div class="subtitle">// TERMINAL BREACH //</div>
+            <p id="menu-help">Stay in the NODE. SPACE / PULSE repels enemies; chain bounce bonuses for COMBO and earn time per NODE.</p>
+            <p id="about">ABOUT // BOUNCE BACK: a terminal breach game. Move with WASD / ARROWS or the touch joystick; tap PULSE on mobile.</p>
+            <div id="menu-bests"></div>
+            <div id="storage-notice" hidden></div>
+            <label class="mode-picker" for="mode-select">
+                SELECT MODE
+                <select id="mode-select" onchange="modValasztoFrissit()">
+                    <option value="classic">CLASSIC ARENA</option>
+                    <option value="labyrinth">LABYRINTH // LARGE ARENA</option>
+                </select>
+            </label>
+            <label class="level-picker" for="level-select">
+                SELECT START LEVEL
+                <select id="level-select">
+                    <option value="1">LEVEL 1</option>
+                    <option value="2">LEVEL 2</option>
+                    <option value="3">LEVEL 3</option>
+                    <option value="4">LEVEL 4</option>
+                    <option value="5">LEVEL 5</option>
+                </select>
+            </label>
+            <button id="start-btn" onclick="jatekotIndit()">INITIATE HACK</button>
+            <button id="reset-progress-btn" aria-label="Reset saved game progress and settings" onclick="resetProgressGomb()">RESET PROGRESS</button>
+            <div id="achievement-list"></div>
+        </div>
+        <div id="end-screen">
+            <h1 id="end-title">CONNECTION LOST</h1>
+            <p id="end-message">TIME EXPIRED</p>
+            <p id="end-stats"></p>
+            <p id="copy-result-status" aria-live="polite"></p>
+            <button id="copy-result-btn" aria-label="Copy final game result" onclick="eredmenytMasol()">COPY RESULT</button>
+            <button onclick="aktualisSzintUjraindit()">RETRY</button>
+            <button id="end-menu-btn" onclick="fomenubeVissza()">RETURN // MENU</button>
+        </div>
+        <div id="pause-screen">
+            <h1>PAUSED</h1>
+            <button onclick="jatekFolytat()">RESUME</button>
+            <button onclick="fomenubeVissza()">RETURN // MENU</button>
+        </div>
+        <div id="victory-cinematic" aria-live="polite">
+            <h1>ROOT ACCESS // FINAL BREACH</h1>
+            <pre id="victory-output"></pre>
+            <div id="victory-prompt">PRESS ENTER / SPACE / TOUCH TO CONTINUE</div>
+            <button onclick="victoryCinematicSkip()">SHOW RESULTS</button>
+        </div>
+        <div id="level-clear-screen">
+            <h1>ACCESS GRANTED</h1>
+            <div id="level-clear-stats"></div>
+            <div>PRESS ENTER / SPACE / TOUCH TO CONTINUE</div>
+        </div>
+    </div>
+
+    <div id="critical-vignette" aria-hidden="true"></div>
+    <div id="crt-overlay" aria-hidden="true"></div>
+    <div id="achievement-toast" aria-live="polite"></div>
+    <div class="controls">
+        <span>Controls: Arrow Keys or WASD | Retry: Enter / Space</span>
+        <button id="pause-btn" onclick="szunetValtas()">PAUSE [P]</button>
+        <button id="mute-btn" onclick="nemitasValtas()">SOUND: ON [M]</button>
+        <button id="minimap-btn" onclick="miniTerkepValtas()">MAP: ON [N]</button>
+        <button id="crt-btn" onclick="crtValtas()">CRT: ON [C]</button>
+        <button id="fullscreen-btn" aria-label="Toggle fullscreen mode" onclick="teljesKepernyotValt()">FULLSCREEN [F]</button>
+        <button id="focus-btn" aria-label="Toggle clean view" onclick="tisztaNezetValtas()">FOCUS [H]</button>
+        <button id="return-menu-btn" onclick="fomenubeVissza()">RETURN // MENU</button>
+    </div>
+    <button id="focus-indicator" aria-label="Exit clean view" onclick="tisztaNezetValtas()">TAP / H // SHOW HUD</button>
+    <div id="joystick" aria-label="Touch movement control"><div id="joystick-knob"></div></div>
+    <button id="pulse-btn" onclick="bouncePulzusAktival()">BOUNCE PULSE</button>
+    <canvas id="mini-map" aria-hidden="true"></canvas>
+
+<script>
+    const vaszon = document.getElementById("gameCanvas");
+    const rajzolo = vaszon.getContext("2d");
+    const CSOKKENTETT_MOZGAS = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    let jatekAllapot = "MENU";
+    let tisztaNezetAktiv = false;
+    const VICTORY_CINEMATIC_DURATION = 8.5;
+    const VICTORY_CINEMATIC_TYPING_DURATION = 5.2;
+    const BOUNCE_BONUS_PROGRESS = 9;
+    const COMEBACK_SAFE_TIME = 3;
+    const COMEBACK_DURATION = 3;
+    const COMEBACK_MULTIPLIER = 1.5;
+    const BOUNCE_TRAIL_LIMIT = 18;
+    const VICTORY_CINEMATIC_LINES = [
+        "ROOT ACCESS GRANTED",
+        "BYPASSING FIREWALL... OK",
+        "DOWNLOADING DATA... 100%",
+        "PURGING TRACE LOGS... OK",
+        "SYSTEM OVERRIDE COMPLETE"
+    ];
+    const LEVEL_CLEAR_DURATION = 3.5;
+    const CLASSIC_NODE_TIME_BONUS = 5;
+    const LABYRINTH_NODE_TIME_BONUS = 8;
+    const MAX_TIME_BONUS_OVER_BUDGET = 10;
+    const TIME_BONUS_MESSAGE_DURATION = 1.25;
+    const TIME_BONUS_FLASH_DURATION = CSOKKENTETT_MOZGAS ? 1.2 : 0.65;
+    const CRITICAL_TIME_THRESHOLD = 10;
+    const CRITICAL_BEEP_SLOW_INTERVAL = 1;
+    const CRITICAL_BEEP_FAST_INTERVAL = 0.22;
+    const CRITICAL_TIMER_FLASH_DURATION = CSOKKENTETT_MOZGAS ? 1.2 : 0.7;
+    const CRITICAL_VIGNETTE_PULSE_DURATION = CSOKKENTETT_MOZGAS ? 2.4 : 1.2;
+    const HIT_STOP_DURATION = CSOKKENTETT_MOZGAS ? 0.02 : 0.05;
+    const BOUNCE_COMBO_TIMEOUT = 5;
+    const BOUNCE_COMBO_MAX = 3;
+    const BOUNCE_PULSE_COOLDOWN = 9;
+    const BOUNCE_PULSE_RADIUS = 150;
+    const BOUNCE_PULSE_DURATION = 0.36;
+    const BOUNCE_PULSE_SLOW_DURATION = 1.35;
+    const BOUNCE_PULSE_KNOCKBACK_SPEED = 4.8;
+    const PULSE_HUD_REFRESH_INTERVAL = 0.1;
+    const PULSE_READY_FLASH_DURATION = 1.8;
+    const PULSE_READY_FLASH_CYCLES = 3;
+    const PULSE_READY_FLASH_INTERVAL = PULSE_READY_FLASH_DURATION / (PULSE_READY_FLASH_CYCLES * 2);
+    const CLASSIC_DIFFICULTY_SOFT_CAP_LEVEL = 5;
+    const CLASSIC_NODE_SPEED_PER_LEVEL = 0.45;
+    const CLASSIC_POST_CAP_NODE_SPEED_PER_LEVEL = 0.2;
+    const CLASSIC_ENEMY_SPEED_PER_LEVEL = 0.28;
+    const CLASSIC_POST_CAP_ENEMY_SPEED_PER_LEVEL = 0.14;
+    const ENEMY_BOUNCE_HIT_COOLDOWN = 1;
+    const PULSE_HINT_DURATION = 4;
+    const PULSE_HINT_FADE_DURATION = 0.25;
+    const RESET_CONFIRM_DURATION = 4;
+    const REDUCED_VIGNETTE_OPACITY = 0.42;
+    const GLITCH_FRAME_INTERVAL = CSOKKENTETT_MOZGAS ? 1 : 0.4;
+    const GLITCH_OPACITY_FACTOR = CSOKKENTETT_MOZGAS ? 0.12 : 0.3;
+    const REDUCED_SHAKE_DURATION = 0.12;
+    const REDUCED_SHAKE_AMPLITUDE = 3;
+    const STANDARD_SHAKE_DURATION = 0.24;
+    const STANDARD_SHAKE_AMPLITUDE = 8;
+    const CINEMATIC_NODE_PULSE_PERIOD = 500;
+    const CINEMATIC_NODE_PULSE_BASE_ALPHA = 0.62;
+    const CINEMATIC_NODE_PULSE_ALPHA_RANGE = 0.14;
+    const INVULNERABILITY_FLASH_INTERVAL = CSOKKENTETT_MOZGAS ? 0.6 : 0.4;
+    const PERFECT_NODE_EFFECT_DURATION = 0.9;
+    const ACHIEVEMENT_TOAST_DURATION = 3;
+    document.documentElement.style.setProperty("--time-bonus-flash-duration", `${TIME_BONUS_FLASH_DURATION}s`);
+    document.documentElement.style.setProperty("--critical-timer-flash-duration", `${CRITICAL_TIMER_FLASH_DURATION}s`);
+    document.documentElement.style.setProperty("--critical-vignette-pulse-duration", `${CRITICAL_VIGNETTE_PULSE_DURATION}s`);
+    document.documentElement.style.setProperty("--pulse-hud-refresh-duration", `${PULSE_HUD_REFRESH_INTERVAL}s`);
+    document.documentElement.style.setProperty("--pulse-ready-flash-cycle-duration",
+        `${PULSE_READY_FLASH_DURATION / PULSE_READY_FLASH_CYCLES}s`);
+    document.documentElement.style.setProperty("--pulse-ready-flash-cycles", String(PULSE_READY_FLASH_CYCLES));
+    document.documentElement.style.setProperty("--pulse-hint-fade-duration", `${PULSE_HINT_FADE_DURATION}s`);
+    document.documentElement.style.setProperty("--reduced-vignette-opacity", String(REDUCED_VIGNETTE_OPACITY));
+    const RANK_ROOT_TIME_RATIO = 0.55;
+    const RANK_HACKER_TIME_RATIO = 0.25;
+    const RANK_ROOT_MAX_HITS = 3;
+    const RANK_HACKER_MAX_HITS = 8;
+    const ACHIEVEMENT_DEFINITIONS = [
+        { id: "untouchable", label: "UNTOUCHABLE" },
+        { id: "bounce-master", label: "BOUNCE MASTER" },
+        { id: "speed-hacker", label: "SPEED HACKER" },
+        { id: "combo-x3", label: "COMBO x3" }
+    ];
+    const CRT_DEFAULT_ENABLED = !CSOKKENTETT_MOZGAS && !(window.matchMedia("(pointer: coarse)").matches ||
+        "ontouchstart" in window || navigator.maxTouchPoints > 0);
+    let tarolasElerheto = true;
+    let tarolasAdatHibas = false;
+    let miniTerkepFalCanvas = null;
+    let miniTerkepAtlatszatlansag = 0;
+    let iranyjelzoAtlatszatlansag = 0;
+    let iranyjelzoFrissitesIdo = 0;
+    let aktualisKepElteltIdo = 0;
+    let klasszikusHintIdo = 0;
+    let jatekosEffektTipus = "";
+    let jatekosEffektIdo = 0;
+    let szunetElottiAllapot = "PLAYING";
+    let victoryCinematicIdo = 0;
+    let victoryCinematicKarakterSzam = -1;
+    let victoryNodeIndex = -1;
+    let levelClearHatralevo = 0;
+    let elozoSzintHatralevoIdo = 0;
+    let elozoSzintTalalatSzam = 0;
+    let szintKezdoTalalatok = 0;
+    let nodeKezdoTalalatok = 0;
+    let szintKezdoIdokeret = 0;
+    let szintBounceBonusSzam = 0;
+    let bounceCombo = 0;
+    let bounceComboHatralevo = 0;
+    let bounceComboResetPending = false;
+    let timeBonusMessageRemaining = 0;
+    let timeBonusUzenet = "";
+    let criticalBeepRemaining = 0;
+    let hitStopRemaining = 0;
+    let pulseCooldownRemaining = 0;
+    let pulseReadyFlashRemaining = 0;
+    let pulseEffectRemaining = 0;
+    let pulseEffectElapsed = 0;
+    let pulseSlowRemaining = 0;
+    let pulseHudFrissitesIdo = 0;
+    let perfectNodeEffectRemaining = 0;
+    let perfectNodeEffectText = "";
+    let perfectNodeEffectX = 0;
+    let perfectNodeEffectY = 0;
+    let achievementToastRemaining = 0;
+    let pulseHintRemaining = 0;
+    let pulseHintSeen = false;
+    let resetProgressArmed = false;
+    let resetProgressTimeout = null;
+    let vegsoRang = "--";
+    let vegsoMod = "classic";
+    let vegsoSzint = 1;
+    let teljesKepernyoElerheto = false;
+    let eredmenyMasolasUzenetTimeout = null;
+    let crtEffektBekapcsolva = CRT_DEFAULT_ENABLED;
+    let elertAchievementek = new Set();
+    const IRANYJELZO_ATMENET_IDO = 0.22;
+    const MINITERKEP_TEXTURA_SZELESSEG = 260;
+
+    function tarolastOlvas(kulcs) {
+        try {
+            return localStorage.getItem(kulcs);
+        } catch (hiba) {
+            tarolasElerheto = false;
+            return null;
+        }
+    }
+
+    function tarolastIr(kulcs, ertek) {
+        try {
+            localStorage.setItem(kulcs, ertek);
+            return true;
+        } catch (hiba) {
+            tarolasElerheto = false;
+            tarolasAllapotFrissit();
+            return false;
+        }
+    }
+
+    function tarolastTorol(kulcs) {
+        try {
+            localStorage.removeItem(kulcs);
+            return true;
+        } catch (hiba) {
+            tarolasElerheto = false;
+            tarolasAllapotFrissit();
+            return false;
+        }
+    }
+
+    function tarolasAllapotUzenet() {
+        if (!tarolasElerheto) return "LOCAL SAVE UNAVAILABLE // THIS SESSION ONLY";
+        if (tarolasAdatHibas) return "INVALID LOCAL DATA // RECORDS RESET";
+        return "";
+    }
+
+    function tarolasAllapotFrissit() {
+        const elem = document.getElementById("storage-notice");
+        if (!elem) return;
+        const uzenet = tarolasAllapotUzenet();
+        elem.innerText = uzenet;
+        elem.hidden = !uzenet;
+    }
+
+    const pulseHintTaroltErteke = tarolastOlvas("bounceBackPulseHintSeen");
+    if (pulseHintTaroltErteke === "true") pulseHintSeen = true;
+    else if (pulseHintTaroltErteke !== null && pulseHintTaroltErteke !== "false") tarolasAdatHibas = true;
+
+    function pulseHintEltuntet(megjelent) {
+        const elem = document.getElementById("pulse-hint");
+        elem.classList.remove("visible");
+        pulseHintRemaining = 0;
+        elem.innerText = "";
+        if (megjelent && !pulseHintSeen) {
+            pulseHintSeen = true;
+            tarolastIr("bounceBackPulseHintSeen", "true");
+        }
+    }
+
+    function pulseHintMegjelenit() {
+        if (pulseHintSeen || jatekAllapot !== "PLAYING" || aktualisSzint > 1) return;
+        const touch = document.body.classList.contains("touch-enabled");
+        const elem = document.getElementById("pulse-hint");
+        elem.innerText = touch ? "Tap PULSE: BOUNCE BACK" : "Press SPACE: BOUNCE PULSE";
+        elem.classList.add("visible");
+        pulseHintRemaining = PULSE_HINT_DURATION;
+        pulseHintSeen = true;
+        tarolastIr("bounceBackPulseHintSeen", "true");
+    }
+
+    function achievementeketBetolt() {
+        const nyersAdat = tarolastOlvas("bounceBackAchievements");
+        if (nyersAdat === null) return new Set();
+        try {
+            const mentett = JSON.parse(nyersAdat);
+            if (!Array.isArray(mentett) ||
+                mentett.some((id) => typeof id !== "string" ||
+                    !ACHIEVEMENT_DEFINITIONS.some((achievement) => achievement.id === id))) {
+                throw new Error("Invalid achievement data");
+            }
+            return new Set(mentett);
+        } catch (hiba) {
+            tarolasAdatHibas = true;
+            return new Set();
+        }
+    }
+
+    function achievementListaFrissit() {
+        const elem = document.getElementById("achievement-list");
+        if (!elem) return;
+        elem.innerHTML = `ACHIEVEMENTS // ${ACHIEVEMENT_DEFINITIONS.map((achievement) =>
+            `<span class="${elertAchievementek.has(achievement.id) ? "unlocked" : ""}">${
+                elertAchievementek.has(achievement.id) ? achievement.label : "???"
+            }</span>`).join(" | ")}`;
+    }
+
+    function achievementFelold(azonosito) {
+        const achievement = ACHIEVEMENT_DEFINITIONS.find((elem) => elem.id === azonosito);
+        if (!achievement || elertAchievementek.has(azonosito)) return;
+        elertAchievementek.add(azonosito);
+        tarolastIr("bounceBackAchievements", JSON.stringify([...elertAchievementek]));
+        achievementListaFrissit();
+        const toast = document.getElementById("achievement-toast");
+        toast.innerText = `ACHIEVEMENT UNLOCKED // ${achievement.label}`;
+        toast.style.display = "block";
+        achievementToastRemaining = ACHIEVEMENT_TOAST_DURATION;
+    }
+
+    function achievementToastFrissit(elteltIdo) {
+        if (achievementToastRemaining <= 0) return;
+        achievementToastRemaining = Math.max(0, achievementToastRemaining - elteltIdo);
+        if (achievementToastRemaining === 0) {
+            document.getElementById("achievement-toast").style.display = "none";
+        }
+    }
+
+    elertAchievementek = achievementeketBetolt();
+    const crtTaroltErteke = tarolastOlvas("bounceBackCrt");
+    if (crtTaroltErteke === "true") crtEffektBekapcsolva = true;
+    else if (crtTaroltErteke === "false") crtEffektBekapcsolva = false;
+    else if (crtTaroltErteke !== null) tarolasAdatHibas = true;
+    document.body.classList.toggle("crt-enabled", crtEffektBekapcsolva);
+
+    const alapHangerosites = 0.16;
+    let hangNemitva = false;
+    const hangTaroltErteke = tarolastOlvas("bounceBackMuted");
+    if (hangTaroltErteke === "true") hangNemitva = true;
+    else if (hangTaroltErteke !== null && hangTaroltErteke !== "false") tarolasAdatHibas = true;
+    let miniTerkepBekapcsolva = window.innerHeight >= 480;
+    const miniTerkepTaroltErteke = tarolastOlvas("bounceBackMiniMap");
+    if (miniTerkepTaroltErteke === "true") miniTerkepBekapcsolva = true;
+    else if (miniTerkepTaroltErteke === "false") miniTerkepBekapcsolva = false;
+    else if (miniTerkepTaroltErteke !== null) tarolasAdatHibas = true;
+    let hangHibaTortent = false;
+    let virtualMozgasX = 0;
+    let virtualMozgasY = 0;
+    let joystickPointerId = null;
+    let pattogasVisszapattant = false;
+    let pattogasEllensegUtkIdo = 0;
+    let pattogasNyomvonal = [];
+    let nyomvonalMintavetelezes = 0;
+    let bounceBonusJelzesIdo = 0;
+    let comebackVedettIdo = 0;
+    let comebackAktivIdo = 0;
+    let talalatokSzama = 0;
+    let pajzsAltalElnyeltTalalatok = 0;
+    let teljesJatekIdo = 0;
+    let legmagasabbSzint = 1;
+    let ujRekord = false;
+    let kurzorEltunesIdozito = null;
+    const kurzorEltunesKesleltetes = 2500;
+
+    function kurzortMegjelenit() {
+        document.body.classList.remove("cursor-hidden");
+        clearTimeout(kurzorEltunesIdozito);
+        kurzorEltunesIdozito = null;
+    }
+
+    function kurzortElrejt() {
+        document.body.classList.add("cursor-hidden");
+    }
+
+    window.addEventListener("mousemove", () => {
+        if (jatekAllapot !== "PLAYING") {
+            kurzortMegjelenit();
+            return;
+        }
+        kurzortMegjelenit();
+        kurzorEltunesIdozito = setTimeout(() => {
+            if (jatekAllapot === "PLAYING") kurzortElrejt();
+        }, kurzorEltunesKesleltetes);
+    });
+
+    let feltoreseHaladas = 0;
+    let aktualisSzint = 1;
+    const szintIdokeret = 45;
+    let hatralevoIdo = szintIdokeret;
+    let jatekosAllapot = "control";
+    let pattogasHatralevoIdo = 0;
+    let serulhetetlensegHatralevoIdo = 0;
+    const pattogasIdotartam = 1.2;
+    const serulhetetlensegIdotartam = 0.5;
+    const labirintusOszlopSzam = 25;
+    const labirintusSorSzam = 21;
+    const labirintusCellaMeret = 160;
+    const labirintusFalVastagsag = 24;
+    const labirintusIranyok = [
+        { oszlop: 0, sor: -1, fal: "top", ellentetesFal: "bottom" },
+        { oszlop: 1, sor: 0, fal: "right", ellentetesFal: "left" },
+        { oszlop: 0, sor: 1, fal: "bottom", ellentetesFal: "top" },
+        { oszlop: -1, sor: 0, fal: "left", ellentetesFal: "right" }
+    ];
+    const labirintusEllensegUjratermesIdo = 6;
+    let jatekMod = "classic";
+    let vilagSzelesseg = 400;
+    let vilagMagassag = 400;
+    let kameraX = 0;
+    let kameraY = 0;
+    let aktivZonak = [];
+    let aktivLabirintusFalak = [];
+    let aktivLabirintusRacs = null;
+    let aktivNodeCellak = [];
+    let aktivZonaIndex = 0;
+    let utolsoKlasszikusZonaIndex = -1;
+    let erositok = [];
+    let erositoSpawnIdo = 8;
+    let utmutatoSpawnIdo = 5;
+    let lassitasHatralevoIdo = 0;
+    let pajzsToltesek = 0;
+    let razkodasHatralevoIdo = 0;
+    let razkodasErossege = 0;
+    let hibaEffektHatralevoIdo = 0;
+    let hibaEffektErossege = 0;
+
+    const szintBeallitasok = [
+        { red: 6, blue: 0, green: 0, zonak: 1 },
+        { red: 6, blue: 3, green: 0, zonak: 2 },
+        { red: 8, blue: 3, green: 2, zonak: 3 },
+        { red: 10, blue: 4, green: 4, zonak: 4 },
+        { red: 12, blue: 5, green: 7, zonak: 4 },
+        { red: 12, blue: 5, green: 6, zonak: 4 },
+        { red: 10, blue: 5, green: 6, zonak: 4 },
+        { red: 10, blue: 5, green: 6, zonak: 4 },
+        { red: 11, blue: 5, green: 6, zonak: 4 },
+        { red: 11, blue: 6, green: 7, zonak: 4 }
+    ];
+
+    const labirintusSzintek = [
+        {
+            ido: 180,
+            ellensegTipusok: { red: 5, blue: 2, green: 1 },
+            nodeCellak: [{ oszlop: 3, sor: 3 }, { oszlop: 23, sor: 19 }]
+        },
+        {
+            ido: 240,
+            ellensegTipusok: { red: 6, blue: 3, green: 2 },
+            nodeCellak: [
+                { oszlop: 23, sor: 1 },
+                { oszlop: 1, sor: 19 },
+                { oszlop: 23, sor: 19 }
+            ]
+        },
+        {
+            ido: 360,
+            ellensegTipusok: { red: 7, blue: 3, green: 3 },
+            nodeCellak: [
+                { oszlop: 23, sor: 1 },
+                { oszlop: 1, sor: 1 },
+                { oszlop: 1, sor: 19 },
+                { oszlop: 23, sor: 19 }
+            ]
+        },
+        {
+            ido: 420,
+            ellensegTipusok: { red: 8, blue: 4, green: 4 },
+            nodeCellak: [
+                { oszlop: 1, sor: 19 },
+                { oszlop: 23, sor: 1 },
+                { oszlop: 1, sor: 1 },
+                { oszlop: 23, sor: 19 },
+                { oszlop: 12, sor: 10 }
+            ]
+        },
+        {
+            ido: 480,
+            ellensegTipusok: { red: 9, blue: 5, green: 5 },
+            nodeCellak: [
+                { oszlop: 12, sor: 1 },
+                { oszlop: 23, sor: 10 },
+                { oszlop: 12, sor: 19 },
+                { oszlop: 1, sor: 10 },
+                { oszlop: 23, sor: 1 },
+                { oszlop: 1, sor: 19 }
+            ]
+        },
+        {
+            ido: 510,
+            ellensegTipusok: { red: 10, blue: 5, green: 5 },
+            nodeCellak: [
+                { oszlop: 12, sor: 1 },
+                { oszlop: 23, sor: 10 },
+                { oszlop: 12, sor: 19 },
+                { oszlop: 1, sor: 10 },
+                { oszlop: 6, sor: 3 },
+                { oszlop: 18, sor: 16 },
+                { oszlop: 12, sor: 10 }
+            ]
+        },
+        {
+            ido: 540,
+            ellensegTipusok: { red: 10, blue: 6, green: 5 },
+            nodeCellak: [
+                { oszlop: 1, sor: 1 },
+                { oszlop: 23, sor: 19 },
+                { oszlop: 6, sor: 3 },
+                { oszlop: 18, sor: 16 },
+                { oszlop: 5, sor: 16 },
+                { oszlop: 18, sor: 3 },
+                { oszlop: 12, sor: 10 }
+            ]
+        },
+        {
+            ido: 570,
+            ellensegTipusok: { red: 11, blue: 6, green: 5 },
+            nodeCellak: [
+                { oszlop: 23, sor: 1 },
+                { oszlop: 1, sor: 19 },
+                { oszlop: 12, sor: 10 },
+                { oszlop: 6, sor: 3 },
+                { oszlop: 18, sor: 16 },
+                { oszlop: 5, sor: 16 },
+                { oszlop: 18, sor: 3 },
+                { oszlop: 1, sor: 10 }
+            ]
+        },
+        {
+            ido: 600,
+            ellensegTipusok: { red: 11, blue: 6, green: 6 },
+            nodeCellak: [
+                { oszlop: 12, sor: 1 },
+                { oszlop: 23, sor: 10 },
+                { oszlop: 12, sor: 19 },
+                { oszlop: 1, sor: 10 },
+                { oszlop: 6, sor: 3 },
+                { oszlop: 18, sor: 16 },
+                { oszlop: 5, sor: 16 },
+                { oszlop: 18, sor: 3 }
+            ]
+        },
+        {
+            ido: 630,
+            ellensegTipusok: { red: 12, blue: 7, green: 6 },
+            nodeCellak: [
+                { oszlop: 1, sor: 1 },
+                { oszlop: 23, sor: 1 },
+                { oszlop: 1, sor: 19 },
+                { oszlop: 23, sor: 19 },
+                { oszlop: 12, sor: 1 },
+                { oszlop: 12, sor: 19 },
+                { oszlop: 6, sor: 3 },
+                { oszlop: 18, sor: 16 },
+                { oszlop: 12, sor: 10 }
+            ]
+        }
+    ];
+    const labirintusOktatoSzint = {
+        ido: 120,
+        ellensegTipusok: { red: 0, blue: 0, green: 0 },
+        nodeCellak: [{ oszlop: 23, sor: 19 }]
+    };
+
+    let jatekos = {
+        pozX: vaszon.width / 2 - 8,
+        pozY: vaszon.height / 2 - 8,
+        meret: 16,
+        sebesseg: 5,
+        szin: "#00ffcc",
+        sebessegX: 0,
+        sebessegY: 0
+    };
+
+    let ellensegek = [];
+    let kepkockaSzamlalo = 0;
+
+    let hangKornyezet = null;
+    let foHangerosites = null;
+    let hangjegyIndex = 0;
+
+    function hangInicializal() {
+        if (hangHibaTortent) return;
+        if (!hangKornyezet) {
+            try {
+                const AudioKornyezet = window.AudioContext || window.webkitAudioContext;
+                if (!AudioKornyezet) throw new Error("Web Audio unavailable");
+                hangKornyezet = new AudioKornyezet();
+                foHangerosites = hangKornyezet.createGain();
+                foHangerosites.gain.value = hangNemitva ? 0 : alapHangerosites;
+                foHangerosites.connect(hangKornyezet.destination);
+            } catch (hiba) {
+                hangHibaTortent = true;
+                hangHibaUzenetetFrissit();
+                return;
+            }
+        }
+        if (hangKornyezet.state !== "running" && hangKornyezet.state !== "closed") {
+            hangKornyezet.resume().catch(() => {
+                hangHibaTortent = true;
+                hangHibaUzenetetFrissit();
+            });
+        }
+    }
+
+    function hangHibaUzenetetFrissit() {
+        if (jatekAllapot === "PLAYING") document.getElementById("status").innerText = "AUDIO UNAVAILABLE";
+    }
+
+    function nemitasAllapotFrissit() {
+        if (foHangerosites) foHangerosites.gain.value = hangNemitva ? 0 : alapHangerosites;
+        document.getElementById("mute-btn").innerText = hangNemitva ? "SOUND: OFF [M]" : "SOUND: ON [M]";
+        tarolastIr("bounceBackMuted", String(hangNemitva));
+    }
+
+    function nemitasValtas() {
+        hangNemitva = !hangNemitva;
+        nemitasAllapotFrissit();
+    }
+
+    function crtAllapotFrissit() {
+        document.body.classList.toggle("crt-enabled", crtEffektBekapcsolva);
+        document.getElementById("crt-btn").innerText = crtEffektBekapcsolva ? "CRT: ON [C]" : "CRT: OFF [C]";
+    }
+
+    function crtValtas() {
+        crtEffektBekapcsolva = !crtEffektBekapcsolva;
+        crtAllapotFrissit();
+        tarolastIr("bounceBackCrt", String(crtEffektBekapcsolva));
+    }
+
+    function miniTerkepGombFrissit() {
+        const gomb = document.getElementById("minimap-btn");
+        const miniTerkep = document.getElementById("mini-map");
+        gomb.style.display = jatekMod === "labyrinth" ? "inline-block" : "none";
+        gomb.innerText = miniTerkepBekapcsolva ? "MAP: ON [N]" : "MAP: OFF [N]";
+        if (jatekMod !== "labyrinth" ||
+            (jatekAllapot !== "PLAYING" && jatekAllapot !== "PAUSED") ||
+            !miniTerkepBekapcsolva || !miniTerkepFalCanvas) {
+            miniTerkep.style.display = "none";
+            return;
+        }
+        miniTerkepElhelyez();
+    }
+
+    function miniTerkepValtas() {
+        miniTerkepBekapcsolva = !miniTerkepBekapcsolva;
+        tarolastIr("bounceBackMiniMap", String(miniTerkepBekapcsolva));
+        miniTerkepGombFrissit();
+    }
+
+    function jatekosEffektIndit(tipus) {
+        jatekosEffektTipus = tipus;
+        jatekosEffektIdo = tipus === "bounce" ? 0.85 : 1.1;
+    }
+
+    function pulseHudFrissit() {
+        const label = document.getElementById("pulse-status");
+        const track = document.getElementById("pulse-track");
+        const fill = document.getElementById("pulse-fill");
+        const button = document.getElementById("pulse-btn");
+        const progress = 1 - pulseCooldownRemaining / BOUNCE_PULSE_COOLDOWN;
+        const ready = pulseCooldownRemaining <= 0;
+        const recharged = ready && pulseReadyFlashRemaining > 0;
+        document.getElementById("pulse-fill").style.width = `${Math.max(0, Math.min(1, progress)) * 100}%`;
+        label.classList.toggle("ready", ready);
+        track.classList.toggle("ready", ready);
+        fill.classList.toggle("ready", ready);
+        button.classList.toggle("ready", ready);
+        label.classList.toggle("recharged", recharged);
+        track.classList.toggle("recharged", recharged);
+        fill.classList.toggle("recharged", recharged);
+        button.classList.toggle("recharged", recharged);
+        if (ready) {
+            label.innerText = document.body.classList.contains("touch-enabled")
+                ? "PULSE: READY [TAP]"
+                : "PULSE: READY [SPACE]";
+            button.innerText = "BOUNCE PULSE";
+        } else {
+            label.innerText = `PULSE: CHARGING ${pulseCooldownRemaining.toFixed(1)}s`;
+            button.innerText = `PULSE ${pulseCooldownRemaining.toFixed(1)}s`;
+        }
+        button.disabled = jatekAllapot !== "PLAYING" || jatekosAllapot !== "control" ||
+            pulseCooldownRemaining > 0;
+    }
+
+    function bouncePulzusAktival() {
+        if (jatekAllapot !== "PLAYING" || jatekosAllapot !== "control" || pulseCooldownRemaining > 0) return false;
+        pulseHintEltuntet(document.getElementById("pulse-hint").classList.contains("visible"));
+        const kozepX = jatekos.pozX + jatekos.meret / 2;
+        const kozepY = jatekos.pozY + jatekos.meret / 2;
+        ellensegek.forEach((ellenseg, index) => {
+            const ellensegX = ellenseg.pozX + ellenseg.meret / 2;
+            const ellensegY = ellenseg.pozY + ellenseg.meret / 2;
+            let eltX = ellensegX - kozepX;
+            let eltY = ellensegY - kozepY;
+            const tavolsag = Math.hypot(eltX, eltY);
+            if (tavolsag > BOUNCE_PULSE_RADIUS) return;
+            if (tavolsag < 0.001) {
+                const szog = index * 2.4;
+                eltX = Math.cos(szog);
+                eltY = Math.sin(szog);
+            } else {
+                eltX /= tavolsag;
+                eltY /= tavolsag;
+            }
+            ellenseg.sebessegX = eltX * BOUNCE_PULSE_KNOCKBACK_SPEED;
+            ellenseg.sebessegY = eltY * BOUNCE_PULSE_KNOCKBACK_SPEED;
+            ellenseg.pulzusLokesiIdo = BOUNCE_PULSE_DURATION;
+        });
+        pulseCooldownRemaining = BOUNCE_PULSE_COOLDOWN;
+        pulseReadyFlashRemaining = 0;
+        pulseEffectRemaining = BOUNCE_PULSE_DURATION;
+        pulseEffectElapsed = 0;
+        pulseSlowRemaining = BOUNCE_PULSE_SLOW_DURATION;
+        hangeffektLejatszas("pulse");
+        document.getElementById("status").innerText = "BOUNCE PULSE // ENEMIES REPELLED";
+        pulseHudFrissit();
+        return true;
+    }
+
+    function jatekSzunetel() {
+        if (!["PLAYING", "CINEMATIC", "LEVEL_CLEAR"].includes(jatekAllapot)) return;
+        szunetElottiAllapot = jatekAllapot;
+        jatekAllapot = "PAUSED";
+        document.body.classList.add("paused");
+        document.getElementById("pause-screen").style.display = "flex";
+        document.getElementById("pause-btn").innerText = "RESUME [P]";
+        pulseHintEltuntet(false);
+        kurzortMegjelenit();
+        lenyomottBillentyukTorol();
+        virtualMozgasX = 0;
+        virtualMozgasY = 0;
+        hitStopRemaining = 0;
+        joystickVisszaallit();
+        if (hangKornyezet && hangKornyezet.state === "running") {
+            hangKornyezet.suspend().catch(() => { hangHibaTortent = true; });
+        }
+    }
+
+    function jatekFolytat() {
+        if (jatekAllapot !== "PAUSED") return;
+        jatekAllapot = szunetElottiAllapot;
+        document.body.classList.remove("paused");
+        document.getElementById("pause-screen").style.display = "none";
+        document.getElementById("pause-btn").innerText = "PAUSE [P]";
+        elozoKepIdopont = performance.now();
+        if (hangKornyezet && hangKornyezet.state !== "running" && hangKornyezet.state !== "closed") {
+            hangKornyezet.resume().catch(() => {
+                hangHibaTortent = true;
+                hangHibaUzenetetFrissit();
+            });
+        }
+    }
+
+    function szunetValtas() {
+        if (["PLAYING", "CINEMATIC", "LEVEL_CLEAR"].includes(jatekAllapot)) jatekSzunetel();
+        else if (jatekAllapot === "PAUSED") jatekFolytat();
+    }
+
+    function joystickVisszaallit() {
+        const gomb = document.getElementById("joystick-knob");
+        if (gomb) gomb.style.transform = "translate(-50%, -50%)";
+        joystickPointerId = null;
+    }
+
+    function joystickMozgasFrissit(esemeny) {
+        const joystick = document.getElementById("joystick");
+        const gomb = document.getElementById("joystick-knob");
+        const teglalap = joystick.getBoundingClientRect();
+        const kozepX = teglalap.left + teglalap.width / 2;
+        const kozepY = teglalap.top + teglalap.height / 2;
+        const maxTavolsag = teglalap.width * 0.34;
+        let eltX = esemeny.clientX - kozepX;
+        let eltY = esemeny.clientY - kozepY;
+        const tavolsag = Math.hypot(eltX, eltY);
+        if (tavolsag > maxTavolsag) {
+            eltX = eltX / tavolsag * maxTavolsag;
+            eltY = eltY / tavolsag * maxTavolsag;
+        }
+        virtualMozgasX = Math.abs(eltX) < 7 ? 0 : eltX / maxTavolsag;
+        virtualMozgasY = Math.abs(eltY) < 7 ? 0 : eltY / maxTavolsag;
+        gomb.style.transform = `translate(calc(-50% + ${eltX}px), calc(-50% + ${eltY}px))`;
+    }
+
+    function erintosVezerlestIndit() {
+        const erintos = window.matchMedia("(pointer: coarse)").matches ||
+            "ontouchstart" in window || navigator.maxTouchPoints > 0;
+        if (erintos) document.body.classList.add("touch-enabled");
+        document.addEventListener("pointerdown", (esemeny) => {
+            if (esemeny.pointerType === "touch") hangInicializal();
+        }, { passive: true });
+
+        const joystick = document.getElementById("joystick");
+        joystick.addEventListener("pointerdown", (esemeny) => {
+            if (jatekAllapot !== "PLAYING") return;
+            hangInicializal();
+            esemeny.preventDefault();
+            joystickPointerId = esemeny.pointerId;
+            joystick.setPointerCapture(esemeny.pointerId);
+            joystickMozgasFrissit(esemeny);
+        });
+        joystick.addEventListener("pointermove", (esemeny) => {
+            if (esemeny.pointerId !== joystickPointerId) return;
+            esemeny.preventDefault();
+            joystickMozgasFrissit(esemeny);
+        });
+        const joystickFelenged = (esemeny) => {
+            if (esemeny.pointerId !== joystickPointerId) return;
+            joystickPointerId = null;
+            virtualMozgasX = 0;
+            virtualMozgasY = 0;
+            joystickVisszaallit();
+        };
+        joystick.addEventListener("pointerup", joystickFelenged);
+        joystick.addEventListener("pointercancel", joystickFelenged);
+        document.addEventListener("touchmove", (esemeny) => {
+            if (jatekAllapot === "PLAYING" && esemeny.cancelable) esemeny.preventDefault();
+        }, { passive: false });
+        document.getElementById("victory-cinematic").addEventListener("pointerdown", (esemeny) => {
+            if (esemeny.pointerType === "touch" && esemeny.target.tagName !== "BUTTON") {
+                esemeny.preventDefault();
+                victoryCinematicSkip();
+            }
+        });
+        document.getElementById("level-clear-screen").addEventListener("pointerdown", (esemeny) => {
+            if (esemeny.pointerType === "touch") {
+                esemeny.preventDefault();
+                levelClearSkip();
+            }
+        });
+    }
+
+    function utkozesHangLejatszas(ellensegAdat, utkozesTipusa) {
+        if (!hangKornyezet || hangHibaTortent || !foHangerosites) return;
+
+        // C-moll pentatonikus skála a szintetizátorhangokhoz.
+        const hangSkala = [130.81, 155.56, 174.61, 196.00, 233.08, 261.63, 311.13, 349.23, 392.00, 466.16];
+        let sorszam;
+        if (utkozesTipusa === "player") {
+            sorszam = (hangjegyIndex + 4) % hangSkala.length;
+        } else {
+            sorszam = Math.min(hangSkala.length - 1, Math.max(0,
+                Math.floor(((ellensegAdat.pozX + ellensegAdat.pozY) / (vilagSzelesseg + vilagMagassag)) * hangSkala.length)
+            ));
+        }
+        hangjegyIndex = (hangjegyIndex + 1) % hangSkala.length;
+
+        const aktualisIdopont = hangKornyezet.currentTime;
+        const oszcillator = hangKornyezet.createOscillator();
+        const hangErosites = hangKornyezet.createGain();
+        oszcillator.type = utkozesTipusa === "player" ? "triangle" : "sine";
+        oszcillator.frequency.setValueAtTime(hangSkala[sorszam], aktualisIdopont);
+        oszcillator.frequency.exponentialRampToValueAtTime(hangSkala[sorszam] * 1.04, aktualisIdopont + 0.12);
+        hangErosites.gain.setValueAtTime(0.0001, aktualisIdopont);
+        hangErosites.gain.exponentialRampToValueAtTime(utkozesTipusa === "player" ? 0.8 : 0.55, aktualisIdopont + 0.008);
+        hangErosites.gain.exponentialRampToValueAtTime(0.0001, aktualisIdopont + (utkozesTipusa === "player" ? 0.22 : 0.18));
+        oszcillator.connect(hangErosites);
+        hangErosites.connect(foHangerosites);
+        oszcillator.start(aktualisIdopont);
+        oszcillator.stop(aktualisIdopont + 0.24);
+
+        if (utkozesTipusa === "player") {
+            const melyHang = hangKornyezet.createOscillator();
+            const melyHangErosites = hangKornyezet.createGain();
+            melyHang.type = "sine";
+            melyHang.frequency.value = hangSkala[sorszam] / 2;
+            melyHangErosites.gain.setValueAtTime(0.0001, aktualisIdopont);
+            melyHangErosites.gain.exponentialRampToValueAtTime(0.35, aktualisIdopont + 0.01);
+            melyHangErosites.gain.exponentialRampToValueAtTime(0.0001, aktualisIdopont + 0.20);
+            melyHang.connect(melyHangErosites);
+            melyHangErosites.connect(foHangerosites);
+            melyHang.start(aktualisIdopont);
+            melyHang.stop(aktualisIdopont + 0.22);
+        }
+    }
+
+    function hangeffektLejatszas(effektus) {
+        if (!hangKornyezet || hangHibaTortent || !foHangerosites) return;
+
+        const hangeffektMintak = {
+            "start": [440, 660],
+            hit: [95],
+            bounce: [520, 780, 1040],
+            node: [440, 660, 880],
+            powerup: [520, 780],
+            shield: [300, 600],
+            win: [440, 554, 659, 880],
+            lose: [370, 277, 185],
+            pulse: [260, 390, 520],
+            perfect: [660, 880, 1100],
+            warning: [880]
+        };
+        const hangjegyek = hangeffektMintak[effektus];
+        if (!hangjegyek) return;
+
+        const aktualisIdopont = hangKornyezet.currentTime;
+        hangjegyek.forEach((frekvencia, sorszam) => {
+            const kezdet = aktualisIdopont + sorszam * 0.075;
+            const oszcillator = hangKornyezet.createOscillator();
+            const hangErosites = hangKornyezet.createGain();
+            oszcillator.type = effektus === "hit" ? "sawtooth" : "triangle";
+            oszcillator.frequency.setValueAtTime(frekvencia, kezdet);
+            hangErosites.gain.setValueAtTime(0.0001, kezdet);
+            hangErosites.gain.exponentialRampToValueAtTime(effektus === "hit" ? 0.45 : 0.24, kezdet + 0.012);
+            hangErosites.gain.exponentialRampToValueAtTime(0.0001, kezdet + 0.16);
+            oszcillator.connect(hangErosites);
+            hangErosites.connect(foHangerosites);
+            oszcillator.start(kezdet);
+            oszcillator.stop(kezdet + 0.17);
+        });
+    }
+
+    function utkozesEffektIndit() {
+        razkodasHatralevoIdo = CSOKKENTETT_MOZGAS ? REDUCED_SHAKE_DURATION : STANDARD_SHAKE_DURATION;
+        razkodasErossege = CSOKKENTETT_MOZGAS ? REDUCED_SHAKE_AMPLITUDE : STANDARD_SHAKE_AMPLITUDE;
+        hibaEffektHatralevoIdo = CSOKKENTETT_MOZGAS ? 0.14 : 0.3;
+        hibaEffektErossege = CSOKKENTETT_MOZGAS ? 0.25 : 0.85;
+        hitStopRemaining = Math.max(hitStopRemaining, HIT_STOP_DURATION);
+        hangeffektLejatszas("hit");
+    }
+
+    function zavarEffektIndit(idotartam, erosseg) {
+        hibaEffektHatralevoIdo = Math.max(hibaEffektHatralevoIdo, idotartam);
+        hibaEffektErossege = Math.max(hibaEffektErossege, erosseg);
+    }
+
+    let lenyomottBillentyuk = Object.create(null);
+    const mozgasBillentyuKodok = { KeyW: "w", KeyA: "a", KeyS: "s", KeyD: "d" };
+    const mozgasBillentyuk = new Set(["arrowup", "arrowdown", "arrowleft", "arrowright", "w", "a", "s", "d"]);
+    function billentyuEsmenybol(esemeny) {
+        return mozgasBillentyuKodok[esemeny.code] || esemeny.key.toLowerCase();
+    }
+
+    function lenyomottBillentyukTorol() {
+        lenyomottBillentyuk = Object.create(null);
+    }
+
+    function tisztaNezetFrissit(aktiv) {
+        tisztaNezetAktiv = aktiv;
+        document.body.classList.toggle("focus-mode", tisztaNezetAktiv);
+    }
+
+    function tisztaNezetValtas() {
+        if (jatekAllapot !== "PLAYING") return;
+        tisztaNezetFrissit(!tisztaNezetAktiv);
+    }
+
+    window.addEventListener("keydown", (billentyuEsemeny) => {
+        const billentyu = billentyuEsmenybol(billentyuEsemeny);
+        if (billentyuEsemeny.repeat && ["escape", "p", "m", "n", "c", "f", "h", " "].includes(billentyu)) return;
+        if ((billentyu === "enter" || billentyu === " ") &&
+            billentyuEsemeny.target.closest("button, select, input, textarea, a")) return;
+        lenyomottBillentyuk[billentyu] = true;
+        if (jatekAllapot === "PLAYING" && mozgasBillentyuk.has(billentyu)) billentyuEsemeny.preventDefault();
+        if (billentyu === "h" && jatekAllapot === "PLAYING") {
+            billentyuEsemeny.preventDefault();
+            tisztaNezetValtas();
+            return;
+        }
+        if ((billentyu === "escape" || billentyu === "p") &&
+            ["PLAYING", "CINEMATIC", "LEVEL_CLEAR", "PAUSED"].includes(jatekAllapot)) {
+            billentyuEsemeny.preventDefault();
+            szunetValtas();
+            return;
+        }
+        if (billentyu === "c") {
+            billentyuEsemeny.preventDefault();
+            crtValtas();
+            return;
+        }
+        if (billentyu === "f") {
+            billentyuEsemeny.preventDefault();
+            teljesKepernyotValt();
+            return;
+        }
+        if ((billentyu === "enter" || billentyu === " ") && jatekAllapot === "CINEMATIC") {
+            billentyuEsemeny.preventDefault();
+            victoryCinematicSkip();
+            return;
+        }
+        if ((billentyu === "enter" || billentyu === " ") && jatekAllapot === "LEVEL_CLEAR") {
+            billentyuEsemeny.preventDefault();
+            levelClearSkip();
+            return;
+        }
+        if (billentyu === " " && jatekAllapot === "PLAYING") {
+            billentyuEsemeny.preventDefault();
+            bouncePulzusAktival();
+            return;
+        }
+        if (billentyu === "m") {
+            billentyuEsemeny.preventDefault();
+            nemitasValtas();
+            return;
+        }
+        if (billentyu === "n" && jatekMod === "labyrinth") {
+            billentyuEsemeny.preventDefault();
+            miniTerkepValtas();
+            return;
+        }
+        if ((billentyu === "enter" || billentyu === " ") && (jatekAllapot === "LOST" || jatekAllapot === "WON")) {
+            billentyuEsemeny.preventDefault();
+            aktualisSzintUjraindit();
+        }
+    });
+    window.addEventListener("keyup", (billentyuEsemeny) => lenyomottBillentyuk[billentyuEsmenybol(billentyuEsemeny)] = false);
+    window.addEventListener("blur", () => {
+        lenyomottBillentyukTorol();
+        if (["PLAYING", "CINEMATIC", "LEVEL_CLEAR"].includes(jatekAllapot)) jatekSzunetel();
+    });
+    document.addEventListener("visibilitychange", () => {
+        if (document.hidden) {
+            lenyomottBillentyukTorol();
+            if (["PLAYING", "CINEMATIC", "LEVEL_CLEAR"].includes(jatekAllapot)) jatekSzunetel();
+        }
+    });
+
+    function modValasztoFrissit() {
+        const labirintusMod = document.getElementById("mode-select").value === "labyrinth";
+        jatekMod = labirintusMod ? "labyrinth" : "classic";
+        arenaMeretBeallit();
+        const szintValaszto = document.getElementById("level-select");
+        const kivalasztottKezdoSzint = Number(szintValaszto.value);
+        const elsoSzint = labirintusMod ? 0 : 1;
+        const szintekSzama = labirintusMod ? labirintusSzintek.length : szintBeallitasok.length;
+        szintValaszto.innerHTML = "";
+
+        for (let ciklusIndex = elsoSzint; ciklusIndex <= szintekSzama; ciklusIndex++) {
+            const szintOpcio = document.createElement("option");
+            szintOpcio.value = ciklusIndex;
+            szintOpcio.innerText = `LEVEL ${ciklusIndex} // ${szintNehezsegiCimke(ciklusIndex)}`;
+            szintValaszto.appendChild(szintOpcio);
+        }
+        szintValaszto.value = String(Math.max(elsoSzint,
+            Math.min(Number.isFinite(kivalasztottKezdoSzint) ? kivalasztottKezdoSzint : elsoSzint, szintekSzama)));
+        const erintos = document.body.classList.contains("touch-enabled");
+        const iranyitas = erintos ? "Use the joystick; tap PULSE." : "WASD / ARROWS move; SPACE pulses.";
+        document.getElementById("menu-help").innerHTML = labirintusMod
+            ? `Level 0: follow the orange guide. ${iranyitas}<br>Chain bounce bonuses for COMBO; each NODE grants +8s.<br>RECOMMENDED: FOCUS MODE [H] FOR A CLEAR VIEW.`
+            : `Stay inside the moving NODE; hits steal control, not health. ${iranyitas}<br>Chain bounce bonuses for COMBO; each NODE grants +5s.<br>RECOMMENDED: FOCUS MODE [H] FOR A CLEAR VIEW.`;
+        menuRekordokFrissit();
+        miniTerkepGombFrissit();
+    }
+
+    function szintNehezsegiCimke(szint) {
+        if (szint === 0) return "TUTORIAL";
+        if (szint <= 4) return "EASY";
+        if (szint <= 8) return "CHALLENGING";
+        return "IMPOSSIBLE";
+    }
+
+    function labirintusSzintAdatai() {
+        return aktualisSzint === 0 ? labirintusOktatoSzint : labirintusSzintek[aktualisSzint - 1];
+    }
+
+    function arenaMeretBeallit() {
+        vaszonAblakMeretez();
+        vilagSzelesseg = jatekMod === "labyrinth" ? labirintusOszlopSzam * labirintusCellaMeret : 400;
+        vilagMagassag = jatekMod === "labyrinth" ? labirintusSorSzam * labirintusCellaMeret : 400;
+        if (jatekMod === "classic") {
+            vilagSzelesseg = vaszon.width;
+            vilagMagassag = vaszon.height;
+        }
+        kameraX = 0;
+        kameraY = 0;
+        document.getElementById("game-container").classList.toggle("labyrinth", jatekMod === "labyrinth");
+        document.body.classList.toggle("labyrinth-mode", jatekMod === "labyrinth");
+        jatekos.sebesseg = jatekMod === "labyrinth" ? 12 : 5;
+    }
+
+    function vaszonAblakMeretez() {
+        vaszon.width = Math.max(1, window.innerWidth);
+        vaszon.height = Math.max(1, window.innerHeight);
+    }
+
+    function ablakAtmeretezesKezeles() {
+        vaszonAblakMeretez();
+        if (jatekMod === "classic") {
+            vilagSzelesseg = vaszon.width;
+            vilagMagassag = vaszon.height;
+            jatekos.pozX = Math.min(jatekos.pozX, vilagSzelesseg - jatekos.meret);
+            jatekos.pozY = Math.min(jatekos.pozY, vilagMagassag - jatekos.meret);
+            for (const zona of aktivZonak) {
+                if (vilagSzelesseg < zona.sugar * 2) {
+                    zona.pozX = vilagSzelesseg / 2;
+                    zona.sebessegX = 0;
+                } else {
+                    if (zona.pozX < zona.sugar) zona.sebessegX = Math.abs(zona.sebessegX);
+                    else if (zona.pozX > vilagSzelesseg - zona.sugar) zona.sebessegX = -Math.abs(zona.sebessegX);
+                    zona.pozX = Math.max(zona.sugar, Math.min(vilagSzelesseg - zona.sugar, zona.pozX));
+                }
+                if (vilagMagassag < zona.sugar * 2) {
+                    zona.pozY = vilagMagassag / 2;
+                    zona.sebessegY = 0;
+                } else {
+                    if (zona.pozY < zona.sugar) zona.sebessegY = Math.abs(zona.sebessegY);
+                    else if (zona.pozY > vilagMagassag - zona.sugar) zona.sebessegY = -Math.abs(zona.sebessegY);
+                    zona.pozY = Math.max(zona.sugar, Math.min(vilagMagassag - zona.sugar, zona.pozY));
+                }
+            }
+        }
+        kameraFrissit();
+        miniTerkepGombFrissit();
+        rajzol();
+    }
+
+    window.addEventListener("resize", ablakAtmeretezesKezeles);
+
+    function labirintusGeneral(szintAdat) {
+        const cellak = Array.from({ length: labirintusSorSzam }, () =>
+            Array.from({ length: labirintusOszlopSzam }, () => ({
+                bejart: false,
+                falak: { top: true, right: true, bottom: true, left: true }
+            }))
+        );
+        const verem = [{ oszlop: 0, sor: 0 }];
+        cellak[0][0].bejart = true;
+
+        while (verem.length > 0) {
+            const aktualisElem = verem[verem.length - 1];
+            const lehetosegek = labirintusIranyok.filter((irany) => {
+                const oszlop = aktualisElem.oszlop + irany.oszlop;
+                const sor = aktualisElem.sor + irany.sor;
+                return oszlop >= 0 && oszlop < labirintusOszlopSzam && sor >= 0 && sor < labirintusSorSzam &&
+                    !cellak[sor][oszlop].bejart;
+            });
+            if (lehetosegek.length === 0) {
+                verem.pop();
+                continue;
+            }
+
+            const irany = lehetosegek[Math.floor(Math.random() * lehetosegek.length)];
+            const oszlop = aktualisElem.oszlop + irany.oszlop;
+            const sor = aktualisElem.sor + irany.sor;
+            cellak[aktualisElem.sor][aktualisElem.oszlop].falak[irany.fal] = false;
+            cellak[sor][oszlop].falak[irany.ellentetesFal] = false;
+            cellak[sor][oszlop].bejart = true;
+            verem.push({ oszlop, sor });
+        }
+
+        const falak = [];
+        for (let sor = 0; sor < labirintusSorSzam; sor++) {
+            for (let oszlop = 0; oszlop < labirintusOszlopSzam; oszlop++) {
+                const cella = cellak[sor][oszlop];
+                const pozX = oszlop * labirintusCellaMeret;
+                const pozY = sor * labirintusCellaMeret;
+                if (cella.falak.top) {
+                    falak.push({ pozX, pozY, width: labirintusCellaMeret, height: labirintusFalVastagsag });
+                }
+                if (cella.falak.left) {
+                    falak.push({ pozX, pozY, width: labirintusFalVastagsag, height: labirintusCellaMeret });
+                }
+                if (sor === labirintusSorSzam - 1 && cella.falak.bottom) {
+                    falak.push({
+                        pozX,
+                        pozY: pozY + labirintusCellaMeret - labirintusFalVastagsag,
+                        width: labirintusCellaMeret,
+                        height: labirintusFalVastagsag
+                    });
+                }
+                if (oszlop === labirintusOszlopSzam - 1 && cella.falak.right) {
+                    falak.push({
+                        pozX: pozX + labirintusCellaMeret - labirintusFalVastagsag,
+                        pozY,
+                        width: labirintusFalVastagsag,
+                        height: labirintusCellaMeret
+                    });
+                }
+            }
+        }
+
+        return {
+            cellak,
+            falak,
+            nodeCellak: szintAdat.nodeCellak,
+            kezdet: {
+                pozX: labirintusCellaMeret / 2 - jatekos.meret / 2,
+                pozY: labirintusCellaMeret / 2 - jatekos.meret / 2
+            },
+            zonak: szintAdat.nodeCellak.map(({ oszlop, sor }) => ({
+                pozX: oszlop * labirintusCellaMeret + labirintusCellaMeret / 2,
+                pozY: sor * labirintusCellaMeret + labirintusCellaMeret / 2,
+                sugar: 60
+            }))
+        };
+    }
+
+    function miniTerkepFalCacheLetrehoz() {
+        if (jatekMod !== "labyrinth") {
+            miniTerkepFalCanvas = null;
+            return;
+        }
+        const textura = document.createElement("canvas");
+        textura.width = MINITERKEP_TEXTURA_SZELESSEG;
+        textura.height = Math.max(1, Math.round(textura.width * vilagMagassag / vilagSzelesseg));
+        const texturaRajzolo = textura.getContext("2d");
+        if (!texturaRajzolo) {
+            miniTerkepFalCanvas = null;
+            return;
+        }
+        const meretX = textura.width / vilagSzelesseg;
+        const meretY = textura.height / vilagMagassag;
+        texturaRajzolo.fillStyle = "#0b151a";
+        texturaRajzolo.fillRect(0, 0, textura.width, textura.height);
+        texturaRajzolo.fillStyle = "rgba(90, 177, 214, 0.42)";
+        for (const fal of aktivLabirintusFalak) {
+            texturaRajzolo.fillRect(
+                fal.pozX * meretX,
+                fal.pozY * meretY,
+                Math.max(1, fal.width * meretX),
+                Math.max(1, fal.height * meretY)
+            );
+        }
+        miniTerkepFalCanvas = textura;
+    }
+
+    function miniTerkepElhelyez() {
+        const elem = document.getElementById("mini-map");
+        if (!miniTerkepFalCanvas) return;
+        const erintos = document.body.classList.contains("touch-enabled");
+        const szelesseg = vaszon.width;
+        const magassag = vaszon.height;
+        const kisKepernyo = magassag < 500 || szelesseg < 380;
+        const mapSzelesseg = Math.max(72, Math.min(kisKepernyo ? 92 : 150, Math.round(szelesseg * 0.24)));
+        const mapMagassag = Math.round(mapSzelesseg * vilagMagassag / vilagSzelesseg);
+        const hud = document.getElementById("ui").getBoundingClientRect();
+        const vezerlo = document.querySelector(".controls").getBoundingClientRect();
+        const vaszonTeglalap = vaszon.getBoundingClientRect();
+        const skalaX = vaszon.width / Math.max(1, vaszonTeglalap.width);
+        const skalaY = vaszon.height / Math.max(1, vaszonTeglalap.height);
+        const hudAlja = Math.round((hud.bottom - vaszonTeglalap.top) * skalaY);
+        const vezerloTeteje = Math.round((vezerlo.top - vaszonTeglalap.top) * skalaY);
+        let x;
+        let y;
+        if (erintos && szelesseg < 600 && magassag > szelesseg) {
+            x = Math.round((szelesseg - mapSzelesseg) / 2);
+            y = Math.max(hudAlja + 12, vezerloTeteje - mapMagassag - 14);
+        } else {
+            x = szelesseg - mapSzelesseg - 14;
+            y = kisKepernyo
+                ? Math.max(hudAlja + 12, Math.min(vezerloTeteje - mapMagassag - 12,
+                    Math.round((magassag - mapMagassag) / 2)))
+                : Math.max(14, hudAlja + 12);
+        }
+        x = Math.max(8, Math.min(szelesseg - mapSzelesseg - 8, x));
+        y = Math.max(8, Math.min(magassag - mapMagassag - 8, y));
+        elem.style.left = `${x}px`;
+        elem.style.top = `${y}px`;
+        elem.style.width = `${mapSzelesseg}px`;
+        elem.style.height = `${mapMagassag}px`;
+        const pixelArany = Math.max(1, Math.min(2, window.devicePixelRatio || 1));
+        const canvasSzelesseg = Math.round(mapSzelesseg * pixelArany);
+        const canvasMagassag = Math.round(mapMagassag * pixelArany);
+        if (elem.width !== canvasSzelesseg || elem.height !== canvasMagassag) {
+            elem.width = canvasSzelesseg;
+            elem.height = canvasMagassag;
+        }
+        elem.style.display = "block";
+    }
+
+    function miniTerkepRajzol(elteltIdo) {
+        const elem = document.getElementById("mini-map");
+        if (jatekMod !== "labyrinth" || !miniTerkepBekapcsolva ||
+            !miniTerkepFalCanvas ||
+            (jatekAllapot !== "PLAYING" && jatekAllapot !== "PAUSED")) {
+            elem.style.display = "none";
+            miniTerkepAtlatszatlansag = 0;
+            return;
+        }
+        const rajz = elem.getContext("2d");
+        if (!rajz) return;
+        const pixelArany = elem.width / Math.max(1, parseFloat(elem.style.width));
+        const mapSzelesseg = parseFloat(elem.style.width);
+        const mapMagassag = parseFloat(elem.style.height);
+        rajz.setTransform(pixelArany, 0, 0, pixelArany, 0, 0);
+        rajz.clearRect(0, 0, mapSzelesseg, mapMagassag);
+        rajz.drawImage(miniTerkepFalCanvas, 0, 0, mapSzelesseg, mapMagassag);
+        const skalaX = mapSzelesseg / vilagSzelesseg;
+        const skalaY = mapMagassag / vilagMagassag;
+        for (let index = 0; index < aktivZonak.length; index++) {
+            const zona = aktivZonak[index];
+            rajz.beginPath();
+            rajz.arc(zona.pozX * skalaX, zona.pozY * skalaY,
+                Math.max(2, zona.sugar * skalaX), 0, Math.PI * 2);
+            rajz.fillStyle = index < aktivZonaIndex
+                ? "rgba(0, 255, 204, 0.28)"
+                : index === aktivZonaIndex ? "rgba(255, 190, 50, 0.9)" : "rgba(0, 255, 204, 0.2)";
+            rajz.fill();
+            if (index === aktivZonaIndex) {
+                rajz.strokeStyle = "#ffcc33";
+                rajz.lineWidth = 1.5;
+                rajz.stroke();
+            }
+        }
+        const jatekosX = (jatekos.pozX + jatekos.meret / 2) * skalaX;
+        const jatekosY = (jatekos.pozY + jatekos.meret / 2) * skalaY;
+        rajz.beginPath();
+        rajz.arc(jatekosX, jatekosY, Math.max(2.5, 5 * skalaX), 0, Math.PI * 2);
+        rajz.fillStyle = "#ffffff";
+        rajz.shadowBlur = 5;
+        rajz.shadowColor = "#ffffff";
+        rajz.fill();
+        rajz.shadowBlur = 0;
+        miniTerkepAtlatszatlansag = Math.min(1, miniTerkepAtlatszatlansag + elteltIdo * 5);
+        elem.style.opacity = String(miniTerkepAtlatszatlansag);
+    }
+
+    function klasszikusHintFrissit(elteltIdo) {
+        const elem = document.getElementById("classic-hint");
+        if (jatekAllapot !== "PLAYING" || jatekMod !== "classic" || klasszikusHintIdo <= 0) {
+            elem.style.opacity = "0";
+            return;
+        }
+        klasszikusHintIdo = Math.max(0, klasszikusHintIdo - elteltIdo);
+        elem.style.opacity = String(Math.min(1, klasszikusHintIdo / 1.2));
+    }
+
+    function kameraFrissit() {
+        if (jatekMod !== "labyrinth") {
+            kameraX = 0;
+            kameraY = 0;
+            return;
+        }
+        kameraX = vilagSzelesseg <= vaszon.width
+            ? (vilagSzelesseg - vaszon.width) / 2
+            : Math.max(0, Math.min(vilagSzelesseg - vaszon.width,
+                jatekos.pozX + jatekos.meret / 2 - vaszon.width / 2));
+        kameraY = vilagMagassag <= vaszon.height
+            ? (vilagMagassag - vaszon.height) / 2
+            : Math.max(0, Math.min(vilagMagassag - vaszon.height,
+                jatekos.pozY + jatekos.meret / 2 - vaszon.height / 2));
+    }
+
+    function fomenubeVissza() {
+        if (hangKornyezet && hangKornyezet.state === "running") {
+            hangKornyezet.suspend().catch(() => { hangHibaTortent = true; });
+        }
+        jatekAllapot = "MENU";
+        tisztaNezetFrissit(false);
+        document.body.classList.remove("game-active", "paused");
+        document.body.classList.remove("critical-time");
+        kurzortMegjelenit();
+        lenyomottBillentyukTorol();
+        virtualMozgasX = 0;
+        virtualMozgasY = 0;
+        joystickVisszaallit();
+        document.getElementById("ui").classList.add("hidden");
+        pulseHintEltuntet(false);
+        document.getElementById("map-status").innerText = "";
+        document.getElementById("main-menu").style.display = "flex";
+        document.getElementById("end-screen").style.display = "none";
+        document.getElementById("victory-cinematic").style.display = "none";
+        document.getElementById("level-clear-screen").style.display = "none";
+        document.body.classList.remove("paused");
+        document.getElementById("pause-screen").style.display = "none";
+        document.getElementById("pause-btn").innerText = "PAUSE [P]";
+        document.getElementById("return-menu-btn").style.display = "none";
+        document.getElementById("achievement-toast").style.display = "none";
+        achievementToastRemaining = 0;
+        hitStopRemaining = 0;
+        pulseEffectRemaining = 0;
+        pulseCooldownRemaining = 0;
+        pulseHudFrissitesIdo = 0;
+        pulseSlowRemaining = 0;
+        pulseHudFrissit();
+        menuRekordokFrissit();
+        achievementListaFrissit();
+        miniTerkepGombFrissit();
+    }
+
+    function rangSuly(rang) {
+        return ({ "SCRIPT KIDDIE": 0, HACKER: 1, ROOT: 2, GHOST: 3 })[rang] || 0;
+    }
+
+    function rangotSzamit(nyert) {
+        if (!nyert) return "--";
+        if (talalatokSzama === 0) return "GHOST";
+        const idokeretArany = szintKezdoIdokeret > 0 ? hatralevoIdo / szintKezdoIdokeret : 0;
+        if (idokeretArany >= RANK_ROOT_TIME_RATIO && talalatokSzama <= RANK_ROOT_MAX_HITS) return "ROOT";
+        if (idokeretArany >= RANK_HACKER_TIME_RATIO && talalatokSzama <= RANK_HACKER_MAX_HITS) return "HACKER";
+        return "SCRIPT KIDDIE";
+    }
+
+    function rekordotBetolt(mod) {
+        const nyersAdat = tarolastOlvas(`bounceBackBest_${mod}`);
+        if (nyersAdat === null) return { highestLevel: 0, fastestTime: null, bestRank: null };
+        try {
+            const mentett = JSON.parse(nyersAdat);
+            if (!mentett || typeof mentett !== "object" || Array.isArray(mentett)) {
+                throw new Error("Invalid record object");
+            }
+            const legmagasabbSzintMentve = mentett.highestLevel === undefined ? 0 : mentett.highestLevel;
+            const legjobbIdoMentve = mentett.fastestTime === undefined ? null : mentett.fastestTime;
+            const legjobbRang = mentett.bestRank === undefined ? null : mentett.bestRank;
+            if (!Number.isInteger(legmagasabbSzintMentve) ||
+                legmagasabbSzintMentve < 0 || legmagasabbSzintMentve > szintBeallitasok.length ||
+                (legjobbIdoMentve !== null && (!Number.isFinite(legjobbIdoMentve) || legjobbIdoMentve < 0)) ||
+                (legjobbRang !== null && !["SCRIPT KIDDIE", "HACKER", "ROOT", "GHOST"].includes(legjobbRang))) {
+                throw new Error("Invalid record values");
+            }
+            return {
+                highestLevel: legmagasabbSzintMentve,
+                fastestTime: legjobbIdoMentve,
+                bestRank: legjobbRang
+            };
+        } catch (hiba) {
+            tarolasAdatHibas = true;
+            return { highestLevel: 0, fastestTime: null, bestRank: null };
+        }
+    }
+
+    function rekordotFrissit(nyert, rang) {
+        const rekord = rekordotBetolt(jatekMod);
+        const regiSzint = rekord.highestLevel;
+        const regiIdo = rekord.fastestTime;
+        const regiRang = rekord.bestRank;
+        rekord.highestLevel = Math.max(rekord.highestLevel, legmagasabbSzint);
+        if (nyert && (rekord.fastestTime === null || teljesJatekIdo < rekord.fastestTime)) {
+            rekord.fastestTime = teljesJatekIdo;
+        }
+        if (nyert && (!rekord.bestRank || rangSuly(rang) > rangSuly(rekord.bestRank))) rekord.bestRank = rang;
+        ujRekord = ujRekord || rekord.highestLevel > regiSzint ||
+            rekord.fastestTime !== regiIdo || rekord.bestRank !== regiRang;
+        if (tarolastIr(`bounceBackBest_${jatekMod}`, JSON.stringify(rekord))) tarolasAdatHibas = false;
+        return rekord;
+    }
+
+    function menuRekordokFrissit() {
+        const classic = rekordotBetolt("classic");
+        const labyrinth = rekordotBetolt("labyrinth");
+        const sor = (nev, rekord) => `${nev}: LVL ${rekord.highestLevel || "--"} | TIME ${
+            rekord.fastestTime === null ? "--:--" : idotFormaz(rekord.fastestTime)} | RANK ${rekord.bestRank || "--"}`;
+        document.getElementById("menu-bests").innerText = `${sor("CLASSIC", classic)}\n${sor("LABYRINTH", labyrinth)}`;
+        tarolasAllapotFrissit();
+    }
+
+    function resetProgressGomb() {
+        const gomb = document.getElementById("reset-progress-btn");
+        if (!resetProgressArmed) {
+            resetProgressArmed = true;
+            gomb.innerText = "CONFIRM RESET?";
+            clearTimeout(resetProgressTimeout);
+            resetProgressTimeout = setTimeout(() => {
+                resetProgressArmed = false;
+                gomb.innerText = "RESET PROGRESS";
+            }, RESET_CONFIRM_DURATION * 1000);
+            return;
+        }
+        clearTimeout(resetProgressTimeout);
+        resetProgressArmed = false;
+        gomb.innerText = "RESET PROGRESS";
+        const kulcsok = [
+            "bounceBackBest_classic", "bounceBackBest_labyrinth", "bounceBackAchievements",
+            "bounceBackPulseHintSeen", "bounceBackMuted", "bounceBackMiniMap", "bounceBackCrt"
+        ];
+        let sikeres = true;
+        for (const kulcs of kulcsok) sikeres = tarolastTorol(kulcs) && sikeres;
+        elertAchievementek.clear();
+        pulseHintSeen = false;
+        miniTerkepBekapcsolva = window.innerHeight >= 480;
+        hangNemitva = false;
+        crtEffektBekapcsolva = CRT_DEFAULT_ENABLED;
+        tarolasAdatHibas = false;
+        if (foHangerosites) foHangerosites.gain.value = alapHangerosites;
+        document.getElementById("mute-btn").innerText = "SOUND: ON [M]";
+        crtAllapotFrissit();
+        achievementListaFrissit();
+        menuRekordokFrissit();
+        miniTerkepGombFrissit();
+        tarolasAllapotFrissit();
+        gomb.innerText = sikeres ? "PROGRESS RESET" : "RESET FAILED // STORAGE LOCKED";
+        resetProgressTimeout = setTimeout(() => {
+            if (!resetProgressArmed) gomb.innerText = "RESET PROGRESS";
+        }, RESET_CONFIRM_DURATION * 1000);
+    }
+
+    function eredmenyMasolasFallback(szoveg) {
+        const masoloMezo = document.createElement("textarea");
+        masoloMezo.value = szoveg;
+        masoloMezo.setAttribute("readonly", "");
+        masoloMezo.style.position = "fixed";
+        masoloMezo.style.left = "-9999px";
+        masoloMezo.style.top = "0";
+        document.body.appendChild(masoloMezo);
+        masoloMezo.select();
+        let sikeres = false;
+        try {
+            sikeres = document.execCommand("copy");
+        } catch (hiba) {
+            sikeres = false;
+        }
+        masoloMezo.remove();
+        document.getElementById("copy-result-status").innerText = sikeres ? "COPIED" : "COPY FAILED";
+    }
+
+    function eredmenytMasol() {
+        const eredmeny = `BOUNCE BACK // ${vegsoRang} // ${vegsoMod.toUpperCase()} L${vegsoSzint} // ${
+            idotFormaz(teljesJatekIdo)} // ${talalatokSzama} hits`;
+        const statusz = document.getElementById("copy-result-status");
+        statusz.innerText = "";
+        try {
+            if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+                navigator.clipboard.writeText(eredmeny).then(() => {
+                    statusz.innerText = "COPIED";
+                }).catch(() => eredmenyMasolasFallback(eredmeny));
+                return;
+            }
+        } catch (hiba) {
+            eredmenyMasolasFallback(eredmeny);
+            return;
+        }
+        eredmenyMasolasFallback(eredmeny);
+    }
+
+    function teljesKepernyoGombFrissit() {
+        const gomb = document.getElementById("fullscreen-btn");
+        teljesKepernyoElerheto = Boolean(document.getElementById("game-container").requestFullscreen &&
+            document.exitFullscreen && document.fullscreenEnabled !== false);
+        gomb.style.display = teljesKepernyoElerheto ? "inline-block" : "none";
+        gomb.innerText = document.fullscreenElement ? "EXIT FULLSCREEN [F]" : "FULLSCREEN [F]";
+    }
+
+    async function teljesKepernyotValt() {
+        if (!teljesKepernyoElerheto) return;
+        try {
+            if (document.fullscreenElement) await document.exitFullscreen();
+            else await document.getElementById("game-container").requestFullscreen();
+            teljesKepernyoGombFrissit();
+            ablakAtmeretezesKezeles();
+        } catch (hiba) {
+            document.getElementById("status").innerText = "FULLSCREEN UNAVAILABLE";
+        }
+    }
+
+    function terkepAllapotFrissit() {
+        const szintAdat = jatekMod === "labyrinth" ? labirintusSzintAdatai() : null;
+        const ellensegSzam = szintAdat
+            ? Object.values(szintAdat.ellensegTipusok).reduce((osszeg, darab) => osszeg + darab, 0)
+            : 0;
+        const allapotSzoveg = jatekMod === "labyrinth"
+            ? aktualisSzint === 0
+                ? `TUTORIAL NODE ${aktivZonaIndex + 1}/${aktivZonak.length}\nORANGE GUIDE ONLY // FOLLOW TO THE NODE`
+                : `NEXT NODE ${aktivZonaIndex + 1}/${aktivZonak.length}\n${ellensegSzam} STANDARD ENEMIES // ORANGE GUIDE EVERY 5 SEC`
+            : "MOVING NODE // TRACK AND HOLD THE SIGNAL ZONE";
+        const terkepAllapotElem = document.getElementById("map-status");
+        terkepAllapotElem.style.minHeight = jatekMod === "labyrinth" ? "34px" : "17px";
+        terkepAllapotElem.innerText = allapotSzoveg;
+    }
+
+    function klasszikusZonakatValaszt(darab) {
+        const margo = 78;
+        const helyek = [
+            { pozX: margo, pozY: margo, sugar: 48 },
+            { pozX: vilagSzelesseg - margo, pozY: margo, sugar: 48 },
+            { pozX: margo, pozY: vilagMagassag - margo, sugar: 48 },
+            { pozX: vilagSzelesseg - margo, pozY: vilagMagassag - margo, sugar: 48 }
+        ];
+        const kivalasztott = [];
+        const kizarva = new Set();
+        for (let ciklusIndex = 0; ciklusIndex < darab; ciklusIndex++) {
+            let elerhetoElemek = helyek.map((zona, sorszam) => ({ zona, sorszam }))
+                .filter(({ zona, sorszam }) => !kizarva.has(sorszam) &&
+                    sorszam !== utolsoKlasszikusZonaIndex &&
+                    Math.hypot(zona.pozX - jatekos.pozX, zona.pozY - jatekos.pozY) > 105);
+            if (elerhetoElemek.length === 0) {
+                elerhetoElemek = helyek.map((zona, sorszam) => ({ zona, sorszam }))
+                    .filter(({ sorszam }) => !kizarva.has(sorszam) && sorszam !== utolsoKlasszikusZonaIndex);
+            }
+            if (elerhetoElemek.length === 0) {
+                elerhetoElemek = helyek.map((zona, sorszam) => ({ zona, sorszam }))
+                    .filter(({ sorszam }) => !kizarva.has(sorszam));
+            }
+            const valasztas = elerhetoElemek[Math.floor(Math.random() * elerhetoElemek.length)];
+            if (!valasztas) break;
+            kivalasztott.push(valasztas.zona);
+            kizarva.add(valasztas.sorszam);
+            utolsoKlasszikusZonaIndex = valasztas.sorszam;
+        }
+        return kivalasztott;
+    }
+
+    function jatekotIndit(felulirtSzint) {
+        hangInicializal();
+        hangeffektLejatszas("start");
+        lenyomottBillentyukTorol();
+        virtualMozgasX = 0;
+        virtualMozgasY = 0;
+        joystickVisszaallit();
+        tisztaNezetFrissit(false);
+        document.getElementById("main-menu").style.display = "none";
+        document.body.classList.add("game-active");
+        document.body.classList.remove("paused");
+        document.getElementById("end-screen").style.display = "none";
+        document.getElementById("pause-screen").style.display = "none";
+        document.getElementById("victory-cinematic").style.display = "none";
+        document.getElementById("level-clear-screen").style.display = "none";
+        document.getElementById("end-screen").classList.remove("won");
+        document.getElementById("ui").classList.remove("hidden");
+        document.getElementById("return-menu-btn").style.display = "inline-block";
+        document.getElementById("pause-btn").innerText = "PAUSE [P]";
+
+        feltoreseHaladas = 0;
+        kepkockaSzamlalo = 0;
+        talalatokSzama = 0;
+        pajzsAltalElnyeltTalalatok = 0;
+        teljesJatekIdo = 0;
+        legmagasabbSzint = 1;
+        ujRekord = false;
+        comebackVedettIdo = 0;
+        comebackAktivIdo = 0;
+        bounceBonusJelzesIdo = 0;
+        bounceCombo = 0;
+        bounceComboHatralevo = 0;
+        bounceComboResetPending = false;
+        szintBounceBonusSzam = 0;
+        timeBonusMessageRemaining = 0;
+        timeBonusUzenet = "";
+        criticalBeepRemaining = 0;
+        hitStopRemaining = 0;
+        pulseCooldownRemaining = 0;
+        pulseReadyFlashRemaining = 0;
+        pulseHudFrissitesIdo = 0;
+        levelClearHatralevo = 0;
+        pulseEffectRemaining = 0;
+        pulseEffectElapsed = 0;
+        pulseSlowRemaining = 0;
+        perfectNodeEffectRemaining = 0;
+        document.body.classList.remove("critical-time");
+        document.getElementById("timer").classList.remove("critical", "time-bonus");
+        pulseHintEltuntet(false);
+        jatekosEffektIdo = 0;
+        jatekosEffektTipus = "";
+        pattogasNyomvonal = [];
+        pattogasVisszapattant = false;
+        jatekMod = document.getElementById("mode-select").value;
+        iranyjelzoAtlatszatlansag = 0;
+        iranyjelzoFrissitesIdo = 0;
+        aktualisSzint = felulirtSzint === undefined
+            ? Number(document.getElementById("level-select").value)
+            : Number(felulirtSzint);
+        legmagasabbSzint = aktualisSzint;
+        arenaMeretBeallit();
+        jatekos.pozX = vilagSzelesseg / 2 - jatekos.meret / 2;
+        jatekos.pozY = vilagMagassag / 2 - jatekos.meret / 2;
+        jatekos.sebessegX = 0;
+        jatekos.sebessegY = 0;
+        jatekosAllapot = "control";
+        pattogasHatralevoIdo = 0;
+        serulhetetlensegHatralevoIdo = 0;
+        hatralevoIdo = aktualisSzintIdokeret();
+        lassitasHatralevoIdo = 0;
+        pajzsToltesek = 0;
+        razkodasHatralevoIdo = 0;
+        hibaEffektHatralevoIdo = 0;
+        document.getElementById("timer").innerText = idotFormaz(hatralevoIdo);
+        document.getElementById("mode-label").innerText = jatekMod === "labyrinth" ? "LABYRINTH" : "CLASSIC";
+        document.getElementById("status").innerText = hangHibaTortent ? "AUDIO UNAVAILABLE" : "CONTROL ACTIVE";
+        achievementToastRemaining = 0;
+        document.getElementById("achievement-toast").style.display = "none";
+        szintBeallit();
+
+        jatekAllapot = "PLAYING";
+        elozoKepIdopont = performance.now();
+        klasszikusHintIdo = jatekMod === "classic" ? 5 : 0;
+        victoryCinematicIdo = 0;
+        victoryNodeIndex = -1;
+        miniTerkepGombFrissit();
+        pulseHudFrissit();
+        comboHudFrissit();
+        crtAllapotFrissit();
+        pulseHintMegjelenit();
+        if (hangHibaTortent) hangHibaUzenetetFrissit();
+        kurzortElrejt();
+    }
+
+    function aktualisSzintUjraindit() {
+        jatekotIndit(aktualisSzint);
+    }
+
+    function szintBeallit() {
+        ellensegek = [];
+        erositok = [];
+        bounceCombo = 0;
+        bounceComboHatralevo = 0;
+        bounceComboResetPending = false;
+        bounceBonusJelzesIdo = 0;
+        timeBonusMessageRemaining = 0;
+        timeBonusUzenet = "";
+        perfectNodeEffectRemaining = 0;
+        criticalBeepRemaining = 0;
+        document.body.classList.remove("critical-time");
+        document.getElementById("timer").classList.remove("critical");
+        document.getElementById("timer").classList.remove("time-bonus");
+        comboHudFrissit();
+        erositoSpawnIdo = 8;
+        utmutatoSpawnIdo = 5;
+        const szintAdat = jatekMod === "labyrinth" ? labirintusSzintAdatai() : null;
+        const labirintus = szintAdat ? labirintusGeneral(szintAdat) : null;
+        const beallitas = szintAdat ? szintAdat.ellensegTipusok : szintBeallitasok[aktualisSzint - 1];
+        aktivZonak = labirintus ? labirintus.zonak : klasszikusZonakatValaszt(beallitas.zonak);
+        aktivLabirintusFalak = labirintus ? labirintus.falak : [];
+        aktivLabirintusRacs = labirintus ? labirintus.cellak : null;
+        aktivNodeCellak = labirintus ? labirintus.nodeCellak : [];
+        aktivZonaIndex = 0;
+        szintKezdoIdokeret = aktualisSzintIdokeret();
+        szintKezdoTalalatok = talalatokSzama;
+        nodeKezdoTalalatok = talalatokSzama;
+        szintBounceBonusSzam = 0;
+        miniTerkepFalCacheLetrehoz();
+        if (jatekMod === "classic") {
+            const sebesseg = 1 + Math.min(aktualisSzint - 1, CLASSIC_DIFFICULTY_SOFT_CAP_LEVEL - 1) *
+                CLASSIC_NODE_SPEED_PER_LEVEL +
+                Math.max(0, aktualisSzint - CLASSIC_DIFFICULTY_SOFT_CAP_LEVEL) *
+                CLASSIC_POST_CAP_NODE_SPEED_PER_LEVEL;
+            for (const zona of aktivZonak) {
+                const szog = Math.random() * Math.PI * 2;
+                zona.sebessegX = Math.cos(szog) * sebesseg;
+                zona.sebessegY = Math.sin(szog) * sebesseg;
+            }
+        }
+        if (labirintus) {
+            jatekos.pozX = labirintus.kezdet.pozX;
+            jatekos.pozY = labirintus.kezdet.pozY;
+        }
+        jatekos.sebessegX = 0;
+        jatekos.sebessegY = 0;
+        jatekosAllapot = "control";
+        pattogasHatralevoIdo = 0;
+        serulhetetlensegHatralevoIdo = jatekAllapot === "PLAYING" ? serulhetetlensegIdotartam : 0;
+        document.getElementById("progress-fill").style.width = "0%";
+        terkepAllapotFrissit();
+        document.getElementById("level").innerText = `${aktualisSzint} // ${szintNehezsegiCimke(aktualisSzint)}`;
+        document.getElementById("progress").innerText = feltoreseHaladas;
+        kameraFrissit();
+        for (const tipus of ["red", "blue", "green"]) {
+            for (let ciklusIndex = 0; ciklusIndex < beallitas[tipus]; ciklusIndex++) ellensegetLetrehoz(tipus);
+        }
+        if (jatekMod === "labyrinth") ellensegetLetrehoz("guide");
+    }
+
+    function klasszikusNodeMozgat(kepkockaSzorzo) {
+        if (jatekMod !== "classic") return;
+        for (const zona of aktivZonak) {
+            zona.pozX += zona.sebessegX * kepkockaSzorzo;
+            zona.pozY += zona.sebessegY * kepkockaSzorzo;
+
+            if (zona.pozX < zona.sugar) {
+                zona.pozX = zona.sugar;
+                zona.sebessegX = Math.abs(zona.sebessegX);
+            } else if (zona.pozX > vilagSzelesseg - zona.sugar) {
+                zona.pozX = vilagSzelesseg - zona.sugar;
+                zona.sebessegX = -Math.abs(zona.sebessegX);
+            }
+            if (zona.pozY < zona.sugar) {
+                zona.pozY = zona.sugar;
+                zona.sebessegY = Math.abs(zona.sebessegY);
+            } else if (zona.pozY > vilagMagassag - zona.sugar) {
+                zona.pozY = vilagMagassag - zona.sugar;
+                zona.sebessegY = -Math.abs(zona.sebessegY);
+            }
+        }
+    }
+
+    function ellensegetLetrehoz(tipus) {
+        const ellensegBeallitasok = {
+            red: { meret: 12, szin: "#ff3366", sebesseg: 2.4 },
+            blue: { meret: 17, szin: "#36a3ff", sebesseg: 1.1 },
+            green: { meret: 9, szin: "#66ff7a", sebesseg: 3.0 },
+            guide: { meret: 14, szin: "#ff9b38", sebesseg: 3.1 }
+        }[tipus];
+        let ellensegPozX = 0;
+        let ellensegPozY = 0;
+        let pozicioTalalva = false;
+        if (jatekMod === "labyrinth") {
+            const jatekosOszlop = Math.floor((jatekos.pozX + jatekos.meret / 2) / labirintusCellaMeret);
+            const jatekosSor = Math.floor((jatekos.pozY + jatekos.meret / 2) / labirintusCellaMeret);
+            const jatekosKozeppontX = jatekos.pozX + jatekos.meret / 2;
+            const jatekosKozeppontY = jatekos.pozY + jatekos.meret / 2;
+            const vaszonTeglalap = vaszon.getBoundingClientRect();
+            const hudTeglalap = document.getElementById("ui").getBoundingClientRect();
+            let spawnCellak = [];
+            if (tipus === "guide") {
+                const celPont = aktivNodeCellak[aktivZonaIndex];
+                const celUtvonal = celPont
+                    ? labirintusUtvonalatKeres(jatekosOszlop, jatekosSor, celPont.oszlop, celPont.sor)
+                    : [];
+                spawnCellak = celUtvonal.slice(1).filter((cella) => {
+                    const pozX = cella.oszlop * labirintusCellaMeret + labirintusCellaMeret / 2;
+                    const pozY = cella.sor * labirintusCellaMeret + labirintusCellaMeret / 2;
+                    const tavolsag = Math.hypot(pozX - jatekosKozeppontX, pozY - jatekosKozeppontY);
+                    const kepernyoX = vaszonTeglalap.left + pozX - kameraX;
+                    const kepernyoY = vaszonTeglalap.top + pozY - kameraY;
+                    const lathato = kepernyoX >= vaszonTeglalap.left && kepernyoX <= vaszonTeglalap.right &&
+                        kepernyoY >= vaszonTeglalap.top && kepernyoY <= vaszonTeglalap.bottom;
+                    const hudAltalFedett = kepernyoX >= hudTeglalap.left && kepernyoX <= hudTeglalap.right &&
+                        kepernyoY >= hudTeglalap.top && kepernyoY <= hudTeglalap.bottom;
+                    return tavolsag >= labirintusCellaMeret && tavolsag <= labirintusCellaMeret * 6 &&
+                        lathato && !hudAltalFedett;
+                });
+                if (spawnCellak.length === 0) spawnCellak = celUtvonal.slice(1);
+            } else {
+                for (let sor = 0; sor < labirintusSorSzam; sor++) {
+                    for (let oszlop = 0; oszlop < labirintusOszlopSzam; oszlop++) {
+                        const pozX = oszlop * labirintusCellaMeret + (labirintusCellaMeret - ellensegBeallitasok.meret) / 2;
+                        const pozY = sor * labirintusCellaMeret + (labirintusCellaMeret - ellensegBeallitasok.meret) / 2;
+                        const tavolsag = Math.hypot(
+                            pozX + ellensegBeallitasok.meret / 2 - jatekosKozeppontX,
+                            pozY + ellensegBeallitasok.meret / 2 - jatekosKozeppontY
+                        );
+                        if (tavolsag >= labirintusCellaMeret * 2.25 && tavolsag <= labirintusCellaMeret * 6 &&
+                            !labirintusbaUtkozik(pozX, pozY, ellensegBeallitasok.meret)) {
+                            spawnCellak.push({ oszlop, sor });
+                        }
+                    }
+                }
+            }
+            if (spawnCellak.length > 0) {
+                const cella = tipus === "guide"
+                    ? spawnCellak[0]
+                    : spawnCellak[Math.floor(Math.random() * spawnCellak.length)];
+                ellensegPozX = cella.oszlop * labirintusCellaMeret + (labirintusCellaMeret - ellensegBeallitasok.meret) / 2;
+                ellensegPozY = cella.sor * labirintusCellaMeret + (labirintusCellaMeret - ellensegBeallitasok.meret) / 2;
+                pozicioTalalva = !labirintusbaUtkozik(ellensegPozX, ellensegPozY, ellensegBeallitasok.meret);
+            }
+        } else {
+            for (let probalkozas = 0; probalkozas < 100; probalkozas++) {
+                ellensegPozX = Math.random() * (vilagSzelesseg - ellensegBeallitasok.meret);
+                ellensegPozY = Math.random() * (vilagMagassag - ellensegBeallitasok.meret);
+                const tulKozel = Math.abs(ellensegPozX - jatekos.pozX) < 85 && Math.abs(ellensegPozY - jatekos.pozY) < 85;
+                if (!tulKozel && !labirintusbaUtkozik(ellensegPozX, ellensegPozY, ellensegBeallitasok.meret)) {
+                    pozicioTalalva = true;
+                    break;
+                }
+            }
+        }
+        if (!pozicioTalalva) return;
+
+        const szintSebesseg = jatekMod === "classic"
+            ? Math.min(aktualisSzint, CLASSIC_DIFFICULTY_SOFT_CAP_LEVEL) * CLASSIC_ENEMY_SPEED_PER_LEVEL +
+                Math.max(0, aktualisSzint - CLASSIC_DIFFICULTY_SOFT_CAP_LEVEL) *
+                CLASSIC_POST_CAP_ENEMY_SPEED_PER_LEVEL
+            : aktualisSzint * 0.15;
+        const sebessegSzorzo = ellensegBeallitasok.sebesseg * (jatekMod === "labyrinth" ? 2 : 1) +
+            szintSebesseg;
+
+        const ellensegAdat = {
+            pozX: ellensegPozX,
+            pozY: ellensegPozY,
+            tipus,
+            meret: ellensegBeallitasok.meret,
+            sebessegX: ((Math.random() - 0.5) * 2.5) * sebessegSzorzo,
+            sebessegY: ((Math.random() - 0.5) * 2.5) * sebessegSzorzo,
+            szin: ellensegBeallitasok.szin,
+            maximalisSebesseg: tipus === "blue" ? sebessegSzorzo : 0,
+            nodeotKovet: jatekMod === "labyrinth" && tipus === "guide",
+            jatekostKovet: jatekMod === "labyrinth" && tipus === "blue",
+            kovetesiSebesseg: Math.max(sebessegSzorzo, 2.8),
+            jatekosUjraTalalhatHatralevoIdo: 0,
+            celNodeIndex: -1,
+            vanUtpont: false,
+            utpontX: 0,
+            utpontY: 0,
+            pulzusLokesiIdo: 0,
+            fazis: Math.random() * Math.PI * 2,
+            elettartam: tipus === "guide"
+                ? 0
+                : jatekMod === "labyrinth"
+                    ? labirintusEllensegUjratermesIdo + Math.random() * 3
+                    : 7 + Math.random() * 4
+        };
+
+        if (Math.abs(ellensegAdat.sebessegX) < 0.8) ellensegAdat.sebessegX = (ellensegAdat.sebessegX >= 0 ? 1.5 : -1.5) * sebessegSzorzo;
+        if (Math.abs(ellensegAdat.sebessegY) < 0.8) ellensegAdat.sebessegY = (ellensegAdat.sebessegY >= 0 ? 1.5 : -1.5) * sebessegSzorzo;
+
+        ellensegek.push(ellensegAdat);
+    }
+
+    function utkozestEllenoriz(teglalapEgy, teglalapKetto) {
+        return (
+            teglalapEgy.pozX < teglalapKetto.pozX + teglalapKetto.meret &&
+            teglalapEgy.pozX + teglalapEgy.meret > teglalapKetto.pozX &&
+            teglalapEgy.pozY < teglalapKetto.pozY + teglalapKetto.meret &&
+            teglalapEgy.pozY + teglalapEgy.meret > teglalapKetto.pozY
+        );
+    }
+
+    function falatAtfed(pozX, pozY, meret, fal) {
+        return pozX < fal.pozX + fal.width && pozX + meret > fal.pozX &&
+            pozY < fal.pozY + fal.height && pozY + meret > fal.pozY;
+    }
+
+    function labirintusbaUtkozik(pozX, pozY, meret) {
+        if (jatekMod !== "labyrinth" || !aktivLabirintusRacs) return false;
+
+        const elsoOszlop = Math.max(0, Math.floor(pozX / labirintusCellaMeret));
+        const utolsoOszlop = Math.min(labirintusOszlopSzam - 1, Math.ceil((pozX + meret) / labirintusCellaMeret) - 1);
+        const elsoSor = Math.max(0, Math.floor(pozY / labirintusCellaMeret));
+        const utolsoSor = Math.min(labirintusSorSzam - 1, Math.ceil((pozY + meret) / labirintusCellaMeret) - 1);
+
+        for (let sor = elsoSor; sor <= utolsoSor; sor++) {
+            for (let oszlop = elsoOszlop; oszlop <= utolsoOszlop; oszlop++) {
+                const cella = aktivLabirintusRacs[sor][oszlop];
+                const cellaPozX = oszlop * labirintusCellaMeret;
+                const cellaPozY = sor * labirintusCellaMeret;
+                if (cella.falak.top && falatAtfed(pozX, pozY, meret, {
+                    pozX: cellaPozX, pozY: cellaPozY, width: labirintusCellaMeret, height: labirintusFalVastagsag
+                })) return true;
+                if (cella.falak.left && falatAtfed(pozX, pozY, meret, {
+                    pozX: cellaPozX, pozY: cellaPozY, width: labirintusFalVastagsag, height: labirintusCellaMeret
+                })) return true;
+                if (sor === labirintusSorSzam - 1 && cella.falak.bottom && falatAtfed(pozX, pozY, meret, {
+                    pozX: cellaPozX, pozY: cellaPozY + labirintusCellaMeret - labirintusFalVastagsag,
+                    width: labirintusCellaMeret, height: labirintusFalVastagsag
+                })) return true;
+                if (oszlop === labirintusOszlopSzam - 1 && cella.falak.right && falatAtfed(pozX, pozY, meret, {
+                    pozX: cellaPozX + labirintusCellaMeret - labirintusFalVastagsag, pozY: cellaPozY,
+                    width: labirintusFalVastagsag, height: labirintusCellaMeret
+                })) return true;
+            }
+        }
+        return false;
+    }
+
+    function jatekosAktivNodeban() {
+        const zona = aktivZonak[aktivZonaIndex];
+        if (!zona) return false;
+        return Math.hypot(
+            jatekos.pozX + jatekos.meret / 2 - zona.pozX,
+            jatekos.pozY + jatekos.meret / 2 - zona.pozY
+        ) <= zona.sugar;
+    }
+
+    function labirintusUtvonalatKeres(kezdoOszlop, kezdoSor, celOszlop, celSor) {
+        if (!aktivLabirintusRacs ||
+            kezdoOszlop < 0 || kezdoOszlop >= labirintusOszlopSzam ||
+            celOszlop < 0 || celOszlop >= labirintusOszlopSzam ||
+            kezdoSor < 0 || kezdoSor >= labirintusSorSzam ||
+            celSor < 0 || celSor >= labirintusSorSzam) return [];
+
+        const kezdoIndex = kezdoSor * labirintusOszlopSzam + kezdoOszlop;
+        const celIndex = celSor * labirintusOszlopSzam + celOszlop;
+        if (kezdoIndex === celIndex) return [{ oszlop: kezdoOszlop, sor: kezdoSor }];
+
+        const elozmenyek = new Int32Array(labirintusOszlopSzam * labirintusSorSzam);
+        elozmenyek.fill(-2);
+        elozmenyek[kezdoIndex] = -1;
+        const varakozasiSor = new Int32Array(labirintusOszlopSzam * labirintusSorSzam);
+        let sorEleje = 0;
+        let sorVege = 0;
+        varakozasiSor[sorVege++] = kezdoIndex;
+        while (sorEleje < sorVege && elozmenyek[celIndex] === -2) {
+            const aktualisIndex = varakozasiSor[sorEleje++];
+            const oszlop = aktualisIndex % labirintusOszlopSzam;
+            const sor = Math.floor(aktualisIndex / labirintusOszlopSzam);
+            for (const irany of labirintusIranyok) {
+                if (aktivLabirintusRacs[sor][oszlop].falak[irany.fal]) continue;
+                const kovetkezoOszlop = oszlop + irany.oszlop;
+                const kovetkezoSor = sor + irany.sor;
+                const kovetkezoIndex = kovetkezoSor * labirintusOszlopSzam + kovetkezoOszlop;
+                if (elozmenyek[kovetkezoIndex] !== -2) continue;
+                elozmenyek[kovetkezoIndex] = aktualisIndex;
+                varakozasiSor[sorVege++] = kovetkezoIndex;
+            }
+        }
+
+        if (elozmenyek[celIndex] === -2) return [];
+        const megtalaltUtvonal = [];
+        for (let sorszam = celIndex; sorszam !== -1; sorszam = elozmenyek[sorszam]) {
+            megtalaltUtvonal.push({
+                oszlop: sorszam % labirintusOszlopSzam,
+                sor: Math.floor(sorszam / labirintusOszlopSzam)
+            });
+        }
+        return megtalaltUtvonal.reverse();
+    }
+
+    function ellensegetCelhozMozgat(ellensegAdat, celX, celY, kepkockaSzorzo) {
+        const eltX = celX - (ellensegAdat.pozX + ellensegAdat.meret / 2);
+        const eltY = celY - (ellensegAdat.pozY + ellensegAdat.meret / 2);
+        const tavolsag = Math.hypot(eltX, eltY);
+        if (tavolsag < 1) {
+            ellensegAdat.pozX = celX - ellensegAdat.meret / 2;
+            ellensegAdat.pozY = celY - ellensegAdat.meret / 2;
+            return true;
+        }
+
+        ellensegAdat.sebessegX = (eltX / tavolsag) * ellensegAdat.kovetesiSebesseg;
+        ellensegAdat.sebessegY = (eltY / tavolsag) * ellensegAdat.kovetesiSebesseg;
+        const lepes = Math.min(ellensegAdat.kovetesiSebesseg * kepkockaSzorzo, tavolsag);
+        ellensegAdat.pozX += (eltX / tavolsag) * lepes;
+        ellensegAdat.pozY += (eltY / tavolsag) * lepes;
+        return false;
+    }
+
+    function labirintusUtmutatotMozgat(ellensegAdat, kepkockaSzorzo) {
+        const oszlop = Math.max(0, Math.min(labirintusOszlopSzam - 1,
+            Math.floor((ellensegAdat.pozX + ellensegAdat.meret / 2) / labirintusCellaMeret)));
+        const sor = Math.max(0, Math.min(labirintusSorSzam - 1,
+            Math.floor((ellensegAdat.pozY + ellensegAdat.meret / 2) / labirintusCellaMeret)));
+        const celPont = aktivNodeCellak[aktivZonaIndex];
+        if (!celPont) return;
+
+        const celpontTavolsag = Math.hypot(
+            ellensegAdat.pozX + ellensegAdat.meret / 2 - ellensegAdat.utpontX,
+            ellensegAdat.pozY + ellensegAdat.meret / 2 - ellensegAdat.utpontY
+        );
+        if (!ellensegAdat.vanUtpont || celpontTavolsag < 9) {
+            if (ellensegAdat.celNodeIndex !== aktivZonaIndex) {
+                ellensegAdat.megkozelitesiIranyX = 0;
+                ellensegAdat.megkozelitesiIranyY = 0;
+            }
+            const celUtvonal = labirintusUtvonalatKeres(oszlop, sor, celPont.oszlop, celPont.sor);
+            if (celUtvonal.length > 1) {
+                const kovetkezoCella = celUtvonal[1];
+                if (kovetkezoCella.oszlop === celPont.oszlop && kovetkezoCella.sor === celPont.sor) {
+                    const elozoCella = celUtvonal[celUtvonal.length - 2];
+                    ellensegAdat.megkozelitesiIranyX = celPont.oszlop - elozoCella.oszlop;
+                    ellensegAdat.megkozelitesiIranyY = celPont.sor - elozoCella.sor;
+                }
+                ellensegAdat.utpontX = kovetkezoCella.oszlop * labirintusCellaMeret + labirintusCellaMeret / 2;
+                ellensegAdat.utpontY = kovetkezoCella.sor * labirintusCellaMeret + labirintusCellaMeret / 2;
+            } else {
+                ellensegAdat.utpontX = celPont.oszlop * labirintusCellaMeret + labirintusCellaMeret / 2;
+                ellensegAdat.utpontY = celPont.sor * labirintusCellaMeret + labirintusCellaMeret / 2;
+            }
+            ellensegAdat.celNodeIndex = aktivZonaIndex;
+            ellensegAdat.vanUtpont = true;
+        }
+
+        if (ellensegetCelhozMozgat(ellensegAdat, ellensegAdat.utpontX, ellensegAdat.utpontY, kepkockaSzorzo)) {
+            if (oszlop === celPont.oszlop && sor === celPont.sor) {
+                let iranyX = ellensegAdat.megkozelitesiIranyX;
+                let iranyY = ellensegAdat.megkozelitesiIranyY;
+                if (!iranyX && !iranyY) {
+                    const kijaratok = labirintusIranyok.filter((irany) =>
+                        !aktivLabirintusRacs[celPont.sor][celPont.oszlop].falak[irany.fal]);
+                    const kijarat = kijaratok[Math.floor((ellensegAdat.fazis % (Math.PI * 2)) /
+                        (Math.PI * 2) * kijaratok.length)];
+                    iranyX = kijarat ? kijarat.oszlop : 1;
+                    iranyY = kijarat ? kijarat.sor : 0;
+                }
+                ellensegAdat.sebessegX = iranyX * ellensegAdat.kovetesiSebesseg;
+                ellensegAdat.sebessegY = iranyY * ellensegAdat.kovetesiSebesseg;
+            } else {
+                ellensegAdat.sebessegX = 0;
+                ellensegAdat.sebessegY = 0;
+            }
+            return;
+        }
+    }
+
+    function labirintusUldozotMozgat(ellensegAdat, kepkockaSzorzo) {
+        const oszlop = Math.max(0, Math.min(labirintusOszlopSzam - 1,
+            Math.floor((ellensegAdat.pozX + ellensegAdat.meret / 2) / labirintusCellaMeret)));
+        const sor = Math.max(0, Math.min(labirintusSorSzam - 1,
+            Math.floor((ellensegAdat.pozY + ellensegAdat.meret / 2) / labirintusCellaMeret)));
+        const jatekosCelOszlop = Math.max(0, Math.min(labirintusOszlopSzam - 1,
+            Math.floor((jatekos.pozX + jatekos.meret / 2) / labirintusCellaMeret)));
+        const jatekosCelSor = Math.max(0, Math.min(labirintusSorSzam - 1,
+            Math.floor((jatekos.pozY + jatekos.meret / 2) / labirintusCellaMeret)));
+
+        if (oszlop === jatekosCelOszlop && sor === jatekosCelSor) {
+            ellensegAdat.vanUtpont = false;
+            ellensegetCelhozMozgat(ellensegAdat, jatekos.pozX + jatekos.meret / 2,
+                jatekos.pozY + jatekos.meret / 2, kepkockaSzorzo);
+            return;
+        }
+
+        const celpontTavolsag = Math.hypot(
+            ellensegAdat.pozX + ellensegAdat.meret / 2 - ellensegAdat.utpontX,
+            ellensegAdat.pozY + ellensegAdat.meret / 2 - ellensegAdat.utpontY
+        );
+        if (!ellensegAdat.vanUtpont || celpontTavolsag < 9) {
+            const celUtvonal = labirintusUtvonalatKeres(oszlop, sor, jatekosCelOszlop, jatekosCelSor);
+            if (celUtvonal.length < 2) {
+                ellensegAdat.vanUtpont = false;
+                ellensegAdat.sebessegX = 0;
+                ellensegAdat.sebessegY = 0;
+                return;
+            }
+            const kovetkezoCella = celUtvonal[1];
+            ellensegAdat.utpontX = kovetkezoCella.oszlop * labirintusCellaMeret + labirintusCellaMeret / 2;
+            ellensegAdat.utpontY = kovetkezoCella.sor * labirintusCellaMeret + labirintusCellaMeret / 2;
+            ellensegAdat.vanUtpont = true;
+        }
+
+        ellensegetCelhozMozgat(ellensegAdat, ellensegAdat.utpontX, ellensegAdat.utpontY, kepkockaSzorzo);
+    }
+
+    function erositotLetrehoz() {
+        const tipus = Math.random() < 0.5 ? "slow" : "shield";
+        const meret = 18;
+        for (let probalkozas = 0; probalkozas < 30; probalkozas++) {
+            const pozX = Math.random() * (vilagSzelesseg - meret);
+            const pozY = Math.random() * (vilagMagassag - meret);
+            const jatekosTavolsag = Math.hypot(pozX - jatekos.pozX, pozY - jatekos.pozY);
+            if (!labirintusbaUtkozik(pozX, pozY, meret) &&
+                jatekosTavolsag > (jatekMod === "labyrinth" ? 130 : 65) &&
+                (jatekMod !== "labyrinth" || jatekosTavolsag < 1400)) {
+                erositok.push({ pozX, pozY, meret, tipus, fazis: Math.random() * Math.PI * 2 });
+                return;
+            }
+        }
+    }
+
+    function erositotFelvesz(erosito) {
+        if (erosito.tipus === "slow") {
+            lassitasHatralevoIdo = 5;
+            document.getElementById("status").innerText = "SLOW FIELD // 5 SEC";
+        } else {
+            pajzsToltesek = 1;
+            document.getElementById("status").innerText = "SHIELD ARMED // 1 HIT";
+        }
+        zavarEffektIndit(0.18, 0.5);
+        hangeffektLejatszas(erosito.tipus === "shield" ? "shield" : "powerup");
+    }
+
+    function idotFormaz(masodperc) {
+        const egeszMasodperc = Math.ceil(Math.max(0, masodperc));
+        const perc = Math.floor(egeszMasodperc / 60);
+        const maradekMasodperc = egeszMasodperc % 60;
+        return `${String(perc).padStart(2, "0")}:${String(maradekMasodperc).padStart(2, "0")}`;
+    }
+
+    function aktualisSzintIdokeret() {
+        return jatekMod === "labyrinth"
+            ? labirintusSzintAdatai().ido
+            : szintIdokeret + (szintBeallitasok[aktualisSzint - 1].zonak - 1) * 20;
+    }
+
+    function ellensegPattanasiHutestIndit(ellensegAdat) {
+        ellensegAdat.jatekosUjraTalalhatHatralevoIdo = Math.max(
+            ellensegAdat.jatekosUjraTalalhatHatralevoIdo,
+            ENEMY_BOUNCE_HIT_COOLDOWN
+        );
+    }
+
+    function pattogastIndit(ellensegAdat) {
+        const jatekosKozeppontX = jatekos.pozX + jatekos.meret / 2;
+        const jatekosKozeppontY = jatekos.pozY + jatekos.meret / 2;
+        const ellensegKozeppontX = ellensegAdat.pozX + ellensegAdat.meret / 2;
+        const ellensegKozeppontY = ellensegAdat.pozY + ellensegAdat.meret / 2;
+        const eltX = jatekosKozeppontX - ellensegKozeppontX;
+        const eltY = jatekosKozeppontY - ellensegKozeppontY;
+        const tavolsag = Math.hypot(eltX, eltY) || 1;
+        const ellensegSebessege = Math.hypot(ellensegAdat.sebessegX, ellensegAdat.sebessegY);
+        const lokesErossege = 4.5 + ellensegSebessege * 0.35;
+
+        jatekos.sebessegX = (eltX / tavolsag) * lokesErossege + ellensegAdat.sebessegX * 0.25;
+        jatekos.sebessegY = (eltY / tavolsag) * lokesErossege + ellensegAdat.sebessegY * 0.25;
+        jatekosAllapot = "bouncing";
+        pattogasHatralevoIdo = pattogasIdotartam;
+        ellensegPattanasiHutestIndit(ellensegAdat);
+        pattogasEllensegUtkIdo = 0.18;
+        talalatokSzama++;
+        pattogasVisszapattant = false;
+        pattogasNyomvonal = [];
+        nyomvonalMintavetelezes = 0;
+        comebackVedettIdo = 0;
+        comebackAktivIdo = 0;
+        bounceComboResetPending = true;
+        hitStopRemaining = Math.max(hitStopRemaining, HIT_STOP_DURATION);
+        document.getElementById("status").innerText = "BOUNCING // CONTROL LOST";
+        utkozesHangLejatszas(ellensegAdat, "player");
+        utkozesEffektIndit();
+    }
+
+    function victoryCinematicSkip() {
+        if (jatekAllapot !== "CINEMATIC" &&
+            !(jatekAllapot === "PAUSED" && szunetElottiAllapot === "CINEMATIC")) return;
+        jatekAllapot = "WON";
+        document.body.classList.remove("paused");
+        document.getElementById("pause-screen").style.display = "none";
+        document.getElementById("victory-cinematic").style.display = "none";
+        document.getElementById("end-screen").style.display = "flex";
+    }
+
+    function victoryCinematicFrissit(elteltIdo) {
+        if (jatekAllapot !== "CINEMATIC") return;
+        victoryCinematicIdo = Math.min(VICTORY_CINEMATIC_DURATION, victoryCinematicIdo + elteltIdo);
+        const totalKarakter = VICTORY_CINEMATIC_LINES.reduce((osszeg, sor) => osszeg + sor.length, 0);
+        const megjelenitettKarakter = Math.min(totalKarakter,
+            Math.floor(victoryCinematicIdo / VICTORY_CINEMATIC_TYPING_DURATION * totalKarakter));
+        if (megjelenitettKarakter !== victoryCinematicKarakterSzam) {
+            victoryCinematicKarakterSzam = megjelenitettKarakter;
+            let maradekKarakter = megjelenitettKarakter;
+            let szoveg = "";
+            for (let index = 0; index < VICTORY_CINEMATIC_LINES.length; index++) {
+                const sor = VICTORY_CINEMATIC_LINES[index];
+                if (maradekKarakter <= 0) break;
+                if (szoveg) szoveg += "\n";
+                const lathatoKarakter = Math.min(sor.length, maradekKarakter);
+                szoveg += sor.slice(0, lathatoKarakter);
+                maradekKarakter -= lathatoKarakter;
+            }
+            document.getElementById("victory-output").textContent = szoveg;
+        }
+        victoryNodeIndex = aktivZonak.length
+            ? Math.min(aktivZonak.length - 1,
+                Math.floor(victoryCinematicIdo / VICTORY_CINEMATIC_DURATION * aktivZonak.length))
+            : -1;
+        if (victoryCinematicIdo >= VICTORY_CINEMATIC_DURATION) victoryCinematicSkip();
+    }
+
+    function levelClearStart() {
+        elozoSzintHatralevoIdo = hatralevoIdo;
+        elozoSzintTalalatSzam = talalatokSzama - szintKezdoTalalatok;
+        levelClearHatralevo = LEVEL_CLEAR_DURATION;
+        document.getElementById("level-clear-stats").innerText =
+            `LEVEL ${aktualisSzint} SECURED\nTIME LEFT: ${idotFormaz(elozoSzintHatralevoIdo)}\nHITS: ${elozoSzintTalalatSzam}`;
+        document.getElementById("level-clear-screen").style.display = "flex";
+        jatekAllapot = "LEVEL_CLEAR";
+        rekordotFrissit(false);
+    }
+
+    function levelClearSkip() {
+        if (jatekAllapot !== "LEVEL_CLEAR" &&
+            !(jatekAllapot === "PAUSED" && szunetElottiAllapot === "LEVEL_CLEAR")) return;
+        document.getElementById("level-clear-screen").style.display = "none";
+        pulseHintEltuntet(false);
+        document.getElementById("pause-screen").style.display = "none";
+        document.body.classList.remove("paused");
+        document.body.classList.remove("critical-time");
+        document.getElementById("timer").classList.remove("critical");
+        criticalBeepRemaining = 0;
+        aktualisSzint++;
+        legmagasabbSzint = Math.max(legmagasabbSzint, aktualisSzint);
+        feltoreseHaladas = 0;
+        hatralevoIdo = aktualisSzintIdokeret();
+        kepkockaSzamlalo = 0;
+        jatekAllapot = "PLAYING";
+        document.getElementById("timer").innerText = idotFormaz(hatralevoIdo);
+        szintBeallit();
+        klasszikusHintIdo = jatekMod === "classic" ? 5 : 0;
+        document.getElementById("status").innerText = hangHibaTortent
+            ? "AUDIO UNAVAILABLE"
+            : jatekMod === "labyrinth" ? `MAZE ${aktualisSzint} // ${aktivZonak.length} NODES` : "CONTROL ACTIVE";
+        elozoKepIdopont = performance.now();
+    }
+
+    function jatekVege(nyert) {
+        const rang = rangotSzamit(nyert);
+        const rekord = rekordotFrissit(nyert, rang);
+        vegsoRang = rang;
+        vegsoMod = jatekMod;
+        vegsoSzint = legmagasabbSzint;
+        jatekAllapot = nyert ? "CINEMATIC" : "LOST";
+        tisztaNezetFrissit(false);
+        document.body.classList.remove("game-active", "paused");
+        document.body.classList.remove("critical-time");
+        document.getElementById("timer").classList.remove("critical");
+        pulseHintEltuntet(false);
+        criticalBeepRemaining = 0;
+        kurzortMegjelenit();
+        const vegeKepernyo = document.getElementById("end-screen");
+        vegeKepernyo.classList.toggle("won", nyert);
+        document.getElementById("end-title").innerText = nyert ? "SERVER HACKED" : "CONNECTION LOST";
+        const csillagArany = szintKezdoIdokeret > 0 ? hatralevoIdo / szintKezdoIdokeret : 0;
+        const csillagok = nyert
+            ? csillagArany >= 0.5 && talalatokSzama <= 3 ? 3
+                : csillagArany >= 0.2 && talalatokSzama <= 8 ? 2 : 1
+            : 0;
+        document.getElementById("end-message").innerText = nyert
+            ? `ALL NODES BREACHED // SYSTEM OVERRIDDEN\nRATING: ${"★".repeat(csillagok)}${"☆".repeat(3 - csillagok)}\nRANK: ${rang}`
+            : "TIME EXPIRED // ACCESS DENIED";
+        document.getElementById("copy-result-status").innerText = "";
+        document.getElementById("end-stats").innerText =
+            `TIME LEFT: ${idotFormaz(hatralevoIdo)}\nHITS: ${talalatokSzama} // SHIELD SAVES: ${pajzsAltalElnyeltTalalatok}\nLEVEL REACHED: ${legmagasabbSzint}\nBEST LEVEL: ${rekord.highestLevel || "--"} // BEST TIME: ${
+                rekord.fastestTime === null ? "--:--" : idotFormaz(rekord.fastestTime)} // BEST RANK: ${
+                rekord.bestRank || "--"}${ujRekord ? "\nNEW BEST" : ""}${
+                tarolasAllapotUzenet() ? `\n${tarolasAllapotUzenet()}` : ""}`;
+        vegeKepernyo.style.display = nyert ? "none" : "flex";
+        document.getElementById("level-clear-screen").style.display = "none";
+        document.getElementById("victory-cinematic").style.display = nyert ? "flex" : "none";
+        document.getElementById("victory-output").textContent = "";
+        document.getElementById("pause-screen").style.display = "none";
+        victoryCinematicIdo = 0;
+        victoryCinematicKarakterSzam = -1;
+        victoryNodeIndex = -1;
+        document.getElementById("return-menu-btn").style.display = "none";
+        document.getElementById("pause-btn").innerText = "PAUSE [P]";
+        hangeffektLejatszas(nyert ? "win" : "lose");
+    }
+
+    function haladastVillogtat() {
+        const kitoltesElem = document.getElementById("progress-fill");
+        const kitoltesSav = document.getElementById("progress-track");
+        kitoltesElem.classList.remove("flash");
+        kitoltesSav.classList.remove("flash");
+        void kitoltesElem.offsetWidth;
+        kitoltesElem.classList.add("flash");
+        kitoltesSav.classList.add("flash");
+    }
+
+    function nodeIdobonuszAd() {
+        const bonusz = jatekMod === "labyrinth" ? LABYRINTH_NODE_TIME_BONUS : CLASSIC_NODE_TIME_BONUS;
+        const regiIdo = hatralevoIdo;
+        hatralevoIdo = Math.min(szintKezdoIdokeret + MAX_TIME_BONUS_OVER_BUDGET, hatralevoIdo + bonusz);
+        const kapottBonusz = Math.max(0, Math.floor(hatralevoIdo - regiIdo));
+        if (kapottBonusz <= 0) return;
+        document.getElementById("timer").innerText = idotFormaz(hatralevoIdo);
+        const timer = document.getElementById("timer");
+        timer.classList.remove("time-bonus");
+        void timer.offsetWidth;
+        timer.classList.add("time-bonus");
+        timeBonusMessageRemaining = TIME_BONUS_MESSAGE_DURATION;
+        timeBonusUzenet = `TIME BONUS // +${kapottBonusz}s`;
+        document.getElementById("status").innerText = timeBonusUzenet;
+    }
+
+    function comboHudFrissit() {
+        document.getElementById("combo-status").innerText = bounceCombo > 0
+            ? `BOUNCE COMBO: x${bounceCombo}`
+            : "BOUNCE COMBO: --";
+    }
+
+    function szintAchievementEllenoriz(idoVegeredmeny) {
+        if (talalatokSzama === szintKezdoTalalatok) achievementFelold("untouchable");
+        if (szintBounceBonusSzam >= 5) achievementFelold("bounce-master");
+        if (idoVegeredmeny >= szintKezdoIdokeret / 2) achievementFelold("speed-hacker");
+    }
+
+    function aktualisNodeTeljesit() {
+        const talalatNelkul = talalatokSzama === nodeKezdoTalalatok;
+        const utolsoNode = aktivZonaIndex >= aktivZonak.length - 1;
+        if (talalatNelkul) {
+            perfectNodeEffectRemaining = PERFECT_NODE_EFFECT_DURATION;
+            perfectNodeEffectText = "PERFECT NODE";
+            perfectNodeEffectX = aktivZonak[aktivZonaIndex].pozX;
+            perfectNodeEffectY = aktivZonak[aktivZonaIndex].pozY;
+            hangeffektLejatszas("perfect");
+            document.getElementById("status").innerText = perfectNodeEffectText;
+        } else {
+            hangeffektLejatszas("node");
+        }
+        zavarEffektIndit(0.32, 0.65);
+        haladastVillogtat();
+        if (utolsoNode) szintAchievementEllenoriz(hatralevoIdo);
+        nodeIdobonuszAd();
+
+        if (aktivZonaIndex < aktivZonak.length - 1) {
+            aktivZonaIndex++;
+            nodeKezdoTalalatok = talalatokSzama;
+            terkepAllapotFrissit();
+            feltoreseHaladas = 0;
+            document.getElementById("progress").innerText = "0";
+            document.getElementById("progress-fill").style.width = "0%";
+            document.getElementById("status").innerText = "NODE BREACHED // NEXT NODE";
+        } else if (aktualisSzint >= (jatekMod === "labyrinth" ? labirintusSzintek.length : szintBeallitasok.length)) {
+            jatekVege(true);
+        } else {
+            levelClearStart();
+        }
+        if (timeBonusMessageRemaining > 0 && !["CINEMATIC", "LEVEL_CLEAR"].includes(jatekAllapot)) {
+            document.getElementById("status").innerText = timeBonusUzenet;
+        }
+    }
+
+    function jatekFrissit(elteltIdo) {
+        if (jatekAllapot !== "PLAYING") return;
+        klasszikusHintFrissit(elteltIdo);
+
+        const kepkockaSzorzo = Math.min(elteltIdo, 0.05) * 60;
+        const ellensegKepkockaSzorzo = kepkockaSzorzo *
+            (lassitasHatralevoIdo > 0 || pulseSlowRemaining > 0 ? 0.45 : 1);
+        teljesJatekIdo += Math.min(elteltIdo, hatralevoIdo);
+        pattogasEllensegUtkIdo = Math.max(0, pattogasEllensegUtkIdo - elteltIdo);
+        bounceBonusJelzesIdo = Math.max(0, bounceBonusJelzesIdo - elteltIdo);
+        jatekosEffektIdo = Math.max(0, jatekosEffektIdo - elteltIdo);
+        const pulseToltott = pulseCooldownRemaining > 0;
+        pulseCooldownRemaining = Math.max(0, pulseCooldownRemaining - elteltIdo);
+        if (pulseToltott && pulseCooldownRemaining === 0) {
+            pulseReadyFlashRemaining = PULSE_READY_FLASH_DURATION;
+        } else {
+            pulseReadyFlashRemaining = Math.max(0, pulseReadyFlashRemaining - elteltIdo);
+        }
+        pulseSlowRemaining = Math.max(0, pulseSlowRemaining - elteltIdo);
+        pulseEffectRemaining = Math.max(0, pulseEffectRemaining - elteltIdo);
+        pulseEffectElapsed = Math.min(BOUNCE_PULSE_DURATION,
+            pulseEffectElapsed + elteltIdo);
+        perfectNodeEffectRemaining = Math.max(0, perfectNodeEffectRemaining - elteltIdo);
+        bounceComboHatralevo = Math.max(0, bounceComboHatralevo - elteltIdo);
+        if (bounceCombo > 0 && bounceComboHatralevo === 0) {
+            bounceCombo = 0;
+            bounceComboResetPending = false;
+        }
+        pulseHudFrissitesIdo -= elteltIdo;
+        if (pulseHudFrissitesIdo <= 0) {
+            pulseHudFrissit();
+            comboHudFrissit();
+            pulseHudFrissitesIdo = PULSE_HUD_REFRESH_INTERVAL;
+        }
+        achievementToastFrissit(elteltIdo);
+        if (timeBonusMessageRemaining > 0) {
+            timeBonusMessageRemaining = Math.max(0, timeBonusMessageRemaining - elteltIdo);
+            if (timeBonusMessageRemaining === 0 &&
+                document.getElementById("status").innerText === timeBonusUzenet) {
+                document.getElementById("status").innerText = "CONTROL ACTIVE";
+            }
+        }
+        if (bounceBonusJelzesIdo === 0 &&
+            document.getElementById("status").innerText.startsWith("BOUNCE BONUS")) {
+            document.getElementById("status").innerText = "CONTROL ACTIVE";
+        }
+        if (pulseHintRemaining > 0) {
+            pulseHintRemaining = Math.max(0, pulseHintRemaining - elteltIdo);
+            if (pulseHintRemaining === 0) pulseHintEltuntet(true);
+        }
+        pattogasNyomvonal = pattogasNyomvonal.filter((pont) => (pont.eletkor += elteltIdo) < 0.65);
+        if (comebackVedettIdo > 0) {
+            comebackVedettIdo = Math.max(0, comebackVedettIdo - elteltIdo);
+            if (comebackVedettIdo === 0) {
+                comebackAktivIdo = COMEBACK_DURATION;
+                document.getElementById("status").innerText = `COMEBACK x${COMEBACK_MULTIPLIER}`;
+                jatekosEffektIndit("comeback");
+            }
+        } else if (comebackAktivIdo > 0) {
+            comebackAktivIdo = Math.max(0, comebackAktivIdo - elteltIdo);
+            if (comebackAktivIdo === 0 && jatekosAllapot === "control") {
+                document.getElementById("status").innerText = "CONTROL ACTIVE";
+            }
+        }
+        razkodasHatralevoIdo = Math.max(0, razkodasHatralevoIdo - elteltIdo);
+        hibaEffektHatralevoIdo = Math.max(0, hibaEffektHatralevoIdo - elteltIdo);
+        if (hibaEffektHatralevoIdo === 0) hibaEffektErossege = 0;
+        hatralevoIdo = Math.max(0, hatralevoIdo - elteltIdo);
+        document.getElementById("timer").innerText = idotFormaz(hatralevoIdo);
+        if (hatralevoIdo <= CRITICAL_TIME_THRESHOLD) {
+            document.body.classList.add("critical-time");
+            document.getElementById("timer").classList.add("critical");
+            criticalBeepRemaining -= elteltIdo;
+            if (criticalBeepRemaining <= 0) {
+                hangeffektLejatszas("warning");
+                const idoArany = Math.max(0, Math.min(1, hatralevoIdo / CRITICAL_TIME_THRESHOLD));
+                criticalBeepRemaining = CRITICAL_BEEP_FAST_INTERVAL +
+                    (CRITICAL_BEEP_SLOW_INTERVAL - CRITICAL_BEEP_FAST_INTERVAL) * idoArany;
+            }
+        } else {
+            document.body.classList.remove("critical-time");
+            document.getElementById("timer").classList.remove("critical");
+            criticalBeepRemaining = 0;
+        }
+        if (hatralevoIdo <= 0) {
+            jatekVege(false);
+            return;
+        }
+        lassitasHatralevoIdo = Math.max(0, lassitasHatralevoIdo - elteltIdo);
+        if (lassitasHatralevoIdo === 0 &&
+            document.getElementById("status").innerText.startsWith("SLOW FIELD")) {
+            document.getElementById("status").innerText = "CONTROL ACTIVE";
+        }
+        if (erositok.length === 0) {
+            erositoSpawnIdo -= elteltIdo;
+            if (erositoSpawnIdo <= 0) {
+                erositotLetrehoz();
+                erositoSpawnIdo = 12;
+            }
+        }
+        klasszikusNodeMozgat(kepkockaSzorzo);
+
+        // Pattogás közben nincs irányítás; a visszatérés után rövid sérthetetlenség jár.
+        if (jatekosAllapot === "bouncing") {
+            nyomvonalMintavetelezes += elteltIdo;
+            if (nyomvonalMintavetelezes >= 0.045) {
+                nyomvonalMintavetelezes = 0;
+                pattogasNyomvonal.push({
+                    pozX: jatekos.pozX + jatekos.meret / 2,
+                    pozY: jatekos.pozY + jatekos.meret / 2,
+                    eletkor: 0
+                });
+                if (pattogasNyomvonal.length > BOUNCE_TRAIL_LIMIT) pattogasNyomvonal.shift();
+            }
+            const elozoX = jatekos.pozX;
+            const elozoY = jatekos.pozY;
+            jatekos.pozX += jatekos.sebessegX * kepkockaSzorzo;
+            jatekos.pozY += jatekos.sebessegY * kepkockaSzorzo;
+            if (labirintusbaUtkozik(jatekos.pozX, jatekos.pozY, jatekos.meret)) {
+                jatekos.pozX = elozoX;
+                jatekos.pozY = elozoY;
+                jatekos.sebessegX = -jatekos.sebessegX;
+                jatekos.sebessegY = -jatekos.sebessegY;
+                pattogasVisszapattant = true;
+            }
+            if (jatekos.pozX < 0 || jatekos.pozX > vilagSzelesseg - jatekos.meret) {
+                jatekos.pozX = Math.max(0, Math.min(vilagSzelesseg - jatekos.meret, jatekos.pozX));
+                jatekos.sebessegX = -jatekos.sebessegX;
+                pattogasVisszapattant = true;
+            }
+            if (jatekos.pozY < 0 || jatekos.pozY > vilagMagassag - jatekos.meret) {
+                jatekos.pozY = Math.max(0, Math.min(vilagMagassag - jatekos.meret, jatekos.pozY));
+                jatekos.sebessegY = -jatekos.sebessegY;
+                pattogasVisszapattant = true;
+            }
+            pattogasHatralevoIdo -= elteltIdo;
+            if (pattogasHatralevoIdo <= 0) {
+                jatekosAllapot = "control";
+                serulhetetlensegHatralevoIdo = serulhetetlensegIdotartam;
+                if (pattogasVisszapattant && jatekosAktivNodeban()) {
+                    bounceCombo = Math.min(BOUNCE_COMBO_MAX,
+                        bounceComboHatralevo > 0 ? bounceCombo + 1 : 1);
+                    bounceComboHatralevo = BOUNCE_COMBO_TIMEOUT;
+                    bounceComboResetPending = false;
+                    const bonusMertek = BOUNCE_BONUS_PROGRESS * bounceCombo;
+                    feltoreseHaladas = Math.min(99, feltoreseHaladas + bonusMertek);
+                    szintBounceBonusSzam++;
+                    bounceBonusJelzesIdo = 1.4;
+                    haladastVillogtat();
+                    hangeffektLejatszas("bounce");
+                    document.getElementById("status").innerText =
+                        `BOUNCE BONUS x${bounceCombo} // +${bonusMertek}% HACK`;
+                    jatekosEffektIndit("bounce");
+                    comboHudFrissit();
+                    if (bounceCombo >= 3) achievementFelold("combo-x3");
+                } else {
+                    if (bounceComboResetPending) {
+                        bounceCombo = 0;
+                        bounceComboHatralevo = 0;
+                        bounceComboResetPending = false;
+                        comboHudFrissit();
+                    }
+                    document.getElementById("status").innerText = "CONTROL RESTORED // INVULNERABLE";
+                }
+                comebackVedettIdo = COMEBACK_SAFE_TIME;
+                pattogasNyomvonal = [];
+                pattogasVisszapattant = false;
+            }
+        } else {
+            const billentyuMozgasX = Number(Boolean(lenyomottBillentyuk["arrowright"] || lenyomottBillentyuk["d"])) -
+                Number(Boolean(lenyomottBillentyuk["arrowleft"] || lenyomottBillentyuk["a"]));
+            const billentyuMozgasY = Number(Boolean(lenyomottBillentyuk["arrowdown"] || lenyomottBillentyuk["s"])) -
+                Number(Boolean(lenyomottBillentyuk["arrowup"] || lenyomottBillentyuk["w"]));
+            const mozgasX = Math.max(-1, Math.min(1, billentyuMozgasX + virtualMozgasX));
+            const mozgasY = Math.max(-1, Math.min(1, billentyuMozgasY + virtualMozgasY));
+            const kovetkezoX = jatekos.pozX + mozgasX * jatekos.sebesseg * kepkockaSzorzo;
+            const kovetkezoY = jatekos.pozY + mozgasY * jatekos.sebesseg * kepkockaSzorzo;
+            if (kovetkezoX >= 0 && kovetkezoX <= vilagSzelesseg - jatekos.meret &&
+                !labirintusbaUtkozik(kovetkezoX, jatekos.pozY, jatekos.meret)) jatekos.pozX = kovetkezoX;
+            if (kovetkezoY >= 0 && kovetkezoY <= vilagMagassag - jatekos.meret &&
+                !labirintusbaUtkozik(jatekos.pozX, kovetkezoY, jatekos.meret)) jatekos.pozY = kovetkezoY;
+            if (serulhetetlensegHatralevoIdo > 0) {
+                serulhetetlensegHatralevoIdo = Math.max(0, serulhetetlensegHatralevoIdo - elteltIdo);
+                if (serulhetetlensegHatralevoIdo === 0) {
+                    document.getElementById("status").innerText = comebackAktivIdo > 0
+                        ? `COMEBACK x${COMEBACK_MULTIPLIER}`
+                        : "CONTROL ACTIVE";
+                }
+            }
+        }
+
+        jatekos.pozX = Math.max(0, Math.min(vilagSzelesseg - jatekos.meret, jatekos.pozX));
+        jatekos.pozY = Math.max(0, Math.min(vilagMagassag - jatekos.meret, jatekos.pozY));
+
+        kepkockaSzamlalo += kepkockaSzorzo;
+
+        for (let ciklusIndex = ellensegek.length - 1; ciklusIndex >= 0; ciklusIndex--) {
+            if (ellensegek[ciklusIndex].tipus === "guide") continue;
+            ellensegek[ciklusIndex].elettartam -= elteltIdo;
+            if (ellensegek[ciklusIndex].elettartam <= 0) {
+                ellensegek.splice(ciklusIndex, 1);
+            }
+        }
+
+        const beallitas = jatekMod === "labyrinth"
+            ? labirintusSzintAdatai().ellensegTipusok
+            : szintBeallitasok[aktualisSzint - 1];
+        const ellensegDarabok = { red: 0, blue: 0, green: 0 };
+        for (const ellensegAdat of ellensegek) {
+            if (ellensegDarabok[ellensegAdat.tipus] !== undefined) ellensegDarabok[ellensegAdat.tipus]++;
+        }
+        for (const tipus of ["red", "blue", "green"]) {
+            for (let ciklusIndex = ellensegDarabok[tipus]; ciklusIndex < beallitas[tipus]; ciklusIndex++) ellensegetLetrehoz(tipus);
+        }
+        if (jatekMod === "labyrinth") {
+            utmutatoSpawnIdo -= elteltIdo;
+            if (utmutatoSpawnIdo <= 0) {
+                ellensegek = ellensegek.filter((ellensegAdat) => ellensegAdat.tipus !== "guide");
+                ellensegetLetrehoz("guide");
+                utmutatoSpawnIdo = 5;
+            }
+        }
+
+        for (let ciklusIndex = 0; ciklusIndex < ellensegek.length; ciklusIndex++) {
+            const ellenseg = ellensegek[ciklusIndex];
+            if (jatekosAllapot !== "bouncing") {
+                ellenseg.jatekosUjraTalalhatHatralevoIdo = Math.max(0,
+                    ellenseg.jatekosUjraTalalhatHatralevoIdo - elteltIdo);
+            }
+            const elozoX = ellenseg.pozX;
+            const elozoY = ellenseg.pozY;
+            if (ellenseg.pulzusLokesiIdo > 0) {
+                ellenseg.pulzusLokesiIdo = Math.max(0, ellenseg.pulzusLokesiIdo - elteltIdo);
+                const kovetkezoX = elozoX + ellenseg.sebessegX * ellensegKepkockaSzorzo;
+                const kovetkezoY = elozoY + ellenseg.sebessegY * ellensegKepkockaSzorzo;
+                if (!labirintusbaUtkozik(kovetkezoX, elozoY, ellenseg.meret)) {
+                    ellenseg.pozX = kovetkezoX;
+                } else {
+                    ellenseg.sebessegX = -ellenseg.sebessegX;
+                    ellensegPattanasiHutestIndit(ellenseg);
+                }
+                if (!labirintusbaUtkozik(ellenseg.pozX, kovetkezoY, ellenseg.meret)) {
+                    ellenseg.pozY = kovetkezoY;
+                } else {
+                    ellenseg.sebessegY = -ellenseg.sebessegY;
+                    ellensegPattanasiHutestIndit(ellenseg);
+                }
+            } else if (ellenseg.nodeotKovet) {
+                labirintusUtmutatotMozgat(ellenseg, ellensegKepkockaSzorzo);
+            } else if (ellenseg.jatekostKovet) {
+                labirintusUldozotMozgat(ellenseg, ellensegKepkockaSzorzo);
+            } else if (ellenseg.tipus === "blue") {
+                const eltX = jatekos.pozX + jatekos.meret / 2 - (ellenseg.pozX + ellenseg.meret / 2);
+                const eltY = jatekos.pozY + jatekos.meret / 2 - (ellenseg.pozY + ellenseg.meret / 2);
+                const tavolsag = Math.hypot(eltX, eltY) || 1;
+                ellenseg.sebessegX += (eltX / tavolsag) * 0.02 * ellensegKepkockaSzorzo;
+                ellenseg.sebessegY += (eltY / tavolsag) * 0.02 * ellensegKepkockaSzorzo;
+                const sebesseg = Math.hypot(ellenseg.sebessegX, ellenseg.sebessegY) || 1;
+                if (sebesseg > ellenseg.maximalisSebesseg) {
+                    ellenseg.sebessegX = (ellenseg.sebessegX / sebesseg) * ellenseg.maximalisSebesseg;
+                    ellenseg.sebessegY = (ellenseg.sebessegY / sebesseg) * ellenseg.maximalisSebesseg;
+                }
+                ellenseg.pozX += ellenseg.sebessegX * ellensegKepkockaSzorzo;
+                ellenseg.pozY += ellenseg.sebessegY * ellensegKepkockaSzorzo;
+            } else if (ellenseg.tipus === "green") {
+                ellenseg.pozX += (ellenseg.sebessegX + Math.sin(kepkockaSzamlalo * 0.13 + ellenseg.fazis) * 0.9) *
+                    ellensegKepkockaSzorzo;
+                ellenseg.pozY += (ellenseg.sebessegY + Math.cos(kepkockaSzamlalo * 0.13 + ellenseg.fazis) * 0.9) *
+                    ellensegKepkockaSzorzo;
+            } else {
+                ellenseg.pozX += ellenseg.sebessegX * ellensegKepkockaSzorzo;
+                ellenseg.pozY += ellenseg.sebessegY * ellensegKepkockaSzorzo;
+            }
+
+            if (jatekMod === "labyrinth") {
+                const kovetkezoX = ellenseg.pozX;
+                const kovetkezoY = ellenseg.pozY;
+                ellenseg.pozX = elozoX;
+                ellenseg.pozY = elozoY;
+                if (labirintusbaUtkozik(kovetkezoX, elozoY, ellenseg.meret)) {
+                    ellenseg.sebessegX = -ellenseg.sebessegX;
+                    ellensegPattanasiHutestIndit(ellenseg);
+                } else {
+                    ellenseg.pozX = kovetkezoX;
+                }
+                if (labirintusbaUtkozik(ellenseg.pozX, kovetkezoY, ellenseg.meret)) {
+                    ellenseg.sebessegY = -ellenseg.sebessegY;
+                    ellensegPattanasiHutestIndit(ellenseg);
+                } else {
+                    ellenseg.pozY = kovetkezoY;
+                }
+            }
+            if (ellenseg.nodeotKovet && aktivZonak[aktivZonaIndex] &&
+                Math.hypot(
+                    ellenseg.pozX + ellenseg.meret / 2 - aktivZonak[aktivZonaIndex].pozX,
+                    ellenseg.pozY + ellenseg.meret / 2 - aktivZonak[aktivZonaIndex].pozY
+                ) <= aktivZonak[aktivZonaIndex].sugar) {
+                ellenseg.nodeotKovet = false;
+            }
+            const maxEllensegX = Math.max(0, vilagSzelesseg - ellenseg.meret);
+            if (ellenseg.pozX <= 0) {
+                ellenseg.pozX = 0;
+                if (ellenseg.sebessegX < 0) {
+                    ellenseg.sebessegX = Math.abs(ellenseg.sebessegX);
+                    ellensegPattanasiHutestIndit(ellenseg);
+                    utkozesHangLejatszas(ellenseg, "wall");
+                }
+            } else if (ellenseg.pozX >= maxEllensegX) {
+                ellenseg.pozX = maxEllensegX;
+                if (ellenseg.sebessegX > 0) {
+                    ellenseg.sebessegX = -Math.abs(ellenseg.sebessegX);
+                    ellensegPattanasiHutestIndit(ellenseg);
+                    utkozesHangLejatszas(ellenseg, "wall");
+                }
+            }
+            const maxEllensegY = Math.max(0, vilagMagassag - ellenseg.meret);
+            if (ellenseg.pozY <= 0) {
+                ellenseg.pozY = 0;
+                if (ellenseg.sebessegY < 0) {
+                    ellenseg.sebessegY = Math.abs(ellenseg.sebessegY);
+                    ellensegPattanasiHutestIndit(ellenseg);
+                    utkozesHangLejatszas(ellenseg, "wall");
+                }
+            } else if (ellenseg.pozY >= maxEllensegY) {
+                ellenseg.pozY = maxEllensegY;
+                if (ellenseg.sebessegY > 0) {
+                    ellenseg.sebessegY = -Math.abs(ellenseg.sebessegY);
+                    ellensegPattanasiHutestIndit(ellenseg);
+                    utkozesHangLejatszas(ellenseg, "wall");
+                }
+            }
+
+            if (jatekosAllapot === "bouncing" && ellenseg.tipus !== "guide" &&
+                pattogasEllensegUtkIdo === 0 && utkozestEllenoriz(jatekos, ellenseg)) {
+                pattogasEllensegUtkIdo = 0.2;
+                pattogasVisszapattant = true;
+                jatekos.sebessegX = -jatekos.sebessegX;
+                jatekos.sebessegY = -jatekos.sebessegY;
+                ellenseg.sebessegX = -ellenseg.sebessegX;
+                ellenseg.sebessegY = -ellenseg.sebessegY;
+                utkozesHangLejatszas(ellenseg, "player");
+            }
+            if (utkozestEllenoriz(jatekos, ellenseg) && jatekosAllapot === "control" &&
+                ellenseg.jatekosUjraTalalhatHatralevoIdo <= 0 &&
+                serulhetetlensegHatralevoIdo <= 0 &&
+                !(jatekMod === "labyrinth" && jatekosAktivNodeban())) {
+                if (pajzsToltesek > 0) {
+                    pajzsToltesek--;
+                    pajzsAltalElnyeltTalalatok++;
+                    bounceCombo = 0;
+                    bounceComboHatralevo = 0;
+                    bounceComboResetPending = false;
+                    comboHudFrissit();
+                    serulhetetlensegHatralevoIdo = 0.8;
+                    razkodasHatralevoIdo = 0.12;
+                    razkodasErossege = 3;
+                    zavarEffektIndit(0.15, 0.5);
+                    document.getElementById("status").innerText = "SHIELD ABSORBED // CONTROL ACTIVE";
+                    hangeffektLejatszas("shield");
+                } else {
+                    pattogastIndit(ellenseg);
+                }
+                comebackVedettIdo = 0;
+                comebackAktivIdo = 0;
+                ellenseg.sebessegX = -ellenseg.sebessegX;
+                ellenseg.sebessegY = -ellenseg.sebessegY;
+            }
+        }
+
+        for (let ciklusIndex = erositok.length - 1; ciklusIndex >= 0; ciklusIndex--) {
+            if (utkozestEllenoriz(jatekos, erositok[ciklusIndex])) {
+                erositotFelvesz(erositok[ciklusIndex]);
+                erositok.splice(ciklusIndex, 1);
+            }
+        }
+
+        // A zónán belül nő a haladás, kilépés után pedig lassan csökken.
+        const aktivZona = aktivZonak[aktivZonaIndex];
+        const zonanBelul = jatekosAktivNodeban();
+        if (zonanBelul) {
+            const haladasSebesseg = (jatekMod === "labyrinth" ? 18 : 12) *
+                (comebackAktivIdo > 0 ? COMEBACK_MULTIPLIER : 1);
+            feltoreseHaladas = Math.min(100, feltoreseHaladas + haladasSebesseg * elteltIdo);
+        } else {
+            feltoreseHaladas = Math.max(0, feltoreseHaladas - 3 * elteltIdo);
+        }
+        document.getElementById("progress").innerText = Math.floor(feltoreseHaladas);
+        document.getElementById("progress-fill").style.width = `${feltoreseHaladas}%`;
+
+        if (feltoreseHaladas >= 100) {
+            aktualisNodeTeljesit();
+        }
+        kameraFrissit();
+    }
+
+    function rajzol() {
+        rajzolo.clearRect(0, 0, vaszon.width, vaszon.height);
+        rajzolo.save();
+        let razkodasX = 0;
+        let razkodasY = 0;
+        if (razkodasHatralevoIdo > 0 && jatekAllapot === "PLAYING") {
+            const erosseg = razkodasErossege * razkodasHatralevoIdo / 0.24;
+            razkodasX = (Math.random() - 0.5) * erosseg;
+            razkodasY = (Math.random() - 0.5) * erosseg;
+        }
+        rajzolo.translate(-kameraX + razkodasX, -kameraY + razkodasY);
+
+        if (jatekAllapot !== "MENU") {
+            if (jatekMod === "labyrinth") {
+                rajzolo.fillStyle = "#10201f";
+                rajzolo.strokeStyle = "#36a3ff";
+                rajzolo.lineWidth = 2;
+                rajzolo.shadowBlur = 9;
+                rajzolo.shadowColor = "#36a3ff";
+                for (const fal of aktivLabirintusFalak) {
+                    if (fal.pozX + fal.width < kameraX - 20 || fal.pozX > kameraX + vaszon.width + 20 ||
+                        fal.pozY + fal.height < kameraY - 20 || fal.pozY > kameraY + vaszon.height + 20) continue;
+                    rajzolo.fillRect(fal.pozX, fal.pozY, fal.width, fal.height);
+                    rajzolo.strokeRect(fal.pozX, fal.pozY, fal.width, fal.height);
+                    rajzolo.shadowBlur = 0;
+                    rajzolo.strokeStyle = "#b9eaff";
+                    rajzolo.lineWidth = 1;
+                    rajzolo.strokeRect(fal.pozX, fal.pozY, fal.width, fal.height);
+                    rajzolo.strokeStyle = "#36a3ff";
+                    rajzolo.lineWidth = 2;
+                    rajzolo.shadowBlur = 9;
+                }
+                rajzolo.shadowBlur = 0;
+            }
+
+            for (let ciklusIndex = 0; ciklusIndex < aktivZonak.length; ciklusIndex++) {
+                const zona = aktivZonak[ciklusIndex];
+                const aktiv = ciklusIndex === aktivZonaIndex;
+                rajzolo.save();
+                rajzolo.shadowBlur = aktiv ? 16 : 4;
+                rajzolo.shadowColor = aktiv ? "#00ffcc" : "#23665b";
+                rajzolo.strokeStyle = aktiv ? "#00ffcc" : "#23665b";
+                rajzolo.lineWidth = aktiv ? 2 : 1;
+                rajzolo.beginPath();
+                rajzolo.arc(zona.pozX, zona.pozY, zona.sugar, 0, Math.PI * 2);
+                rajzolo.stroke();
+                if (aktiv) {
+                    rajzolo.strokeStyle = "#fff";
+                    rajzolo.lineWidth = 4;
+                    rajzolo.beginPath();
+                    rajzolo.arc(zona.pozX, zona.pozY, zona.sugar - 6, -Math.PI / 2,
+                        -Math.PI / 2 + Math.PI * 2 * feltoreseHaladas / 100);
+                    rajzolo.stroke();
+                }
+                rajzolo.shadowBlur = 0;
+                rajzolo.restore();
+            }
+            if (jatekAllapot === "CINEMATIC" && victoryNodeIndex >= 0) {
+                for (let ciklusIndex = 0; ciklusIndex <= victoryNodeIndex; ciklusIndex++) {
+                    const zona = aktivZonak[ciklusIndex];
+                    if (!zona) continue;
+                    rajzolo.save();
+                    rajzolo.globalAlpha = CINEMATIC_NODE_PULSE_BASE_ALPHA +
+                        Math.sin(performance.now() / CINEMATIC_NODE_PULSE_PERIOD) * CINEMATIC_NODE_PULSE_ALPHA_RANGE;
+                    rajzolo.strokeStyle = "#fff";
+                    rajzolo.shadowColor = "#00ffcc";
+                    rajzolo.shadowBlur = 22;
+                    rajzolo.lineWidth = 5;
+                    rajzolo.beginPath();
+                    rajzolo.arc(zona.pozX, zona.pozY, zona.sugar + 8, 0, Math.PI * 2);
+                    rajzolo.stroke();
+                    rajzolo.restore();
+                }
+            }
+
+            for (const erosito of erositok) {
+                const szin = erosito.tipus === "slow" ? "#36a3ff" : "#ffcc33";
+                const pulzalas = Math.sin(kepkockaSzamlalo * 0.12 + erosito.fazis) * 2;
+                rajzolo.save();
+                rajzolo.shadowBlur = 14;
+                rajzolo.shadowColor = szin;
+                rajzolo.fillStyle = szin;
+                rajzolo.beginPath();
+                rajzolo.arc(erosito.pozX + erosito.meret / 2, erosito.pozY + erosito.meret / 2,
+                    erosito.meret / 2 + pulzalas, 0, Math.PI * 2);
+                rajzolo.fill();
+                rajzolo.shadowBlur = 0;
+                rajzolo.strokeStyle = "#05080a";
+                rajzolo.lineWidth = 2;
+                if (erosito.tipus === "slow") {
+                    rajzolo.beginPath();
+                    rajzolo.moveTo(erosito.pozX + 8, erosito.pozY + 7);
+                    rajzolo.lineTo(erosito.pozX + 12, erosito.pozY + 12);
+                    rajzolo.lineTo(erosito.pozX + 8, erosito.pozY + 17);
+                    rajzolo.moveTo(erosito.pozX + 13, erosito.pozY + 7);
+                    rajzolo.lineTo(erosito.pozX + 17, erosito.pozY + 12);
+                    rajzolo.lineTo(erosito.pozX + 13, erosito.pozY + 17);
+                    rajzolo.stroke();
+                } else {
+                    rajzolo.beginPath();
+                    rajzolo.moveTo(erosito.pozX + 12, erosito.pozY + 5);
+                    rajzolo.lineTo(erosito.pozX + 18, erosito.pozY + 8);
+                    rajzolo.lineTo(erosito.pozX + 17, erosito.pozY + 15);
+                    rajzolo.lineTo(erosito.pozX + 12, erosito.pozY + 19);
+                    rajzolo.lineTo(erosito.pozX + 7, erosito.pozY + 15);
+                    rajzolo.lineTo(erosito.pozX + 6, erosito.pozY + 8);
+                    rajzolo.closePath();
+                    rajzolo.stroke();
+                }
+                rajzolo.restore();
+            }
+
+            rajzolo.save();
+            for (const ellenseg of ellensegek) {
+                rajzolo.save();
+                rajzolo.fillStyle = ellenseg.szin;
+                rajzolo.shadowBlur = 8;
+                rajzolo.shadowColor = ellenseg.szin;
+                if (ellenseg.tipus === "guide") {
+                    rajzolo.beginPath();
+                    rajzolo.arc(ellenseg.pozX + ellenseg.meret / 2, ellenseg.pozY + ellenseg.meret / 2,
+                        ellenseg.meret / 2, 0, Math.PI * 2);
+                    rajzolo.fill();
+                } else {
+                    rajzolo.fillRect(ellenseg.pozX, ellenseg.pozY, ellenseg.meret, ellenseg.meret);
+                }
+                rajzolo.shadowBlur = 0;
+                rajzolo.strokeStyle = "#fff";
+                rajzolo.lineWidth = 1;
+                if (ellenseg.tipus === "guide") {
+                    rajzolo.beginPath();
+                    rajzolo.arc(ellenseg.pozX + ellenseg.meret / 2, ellenseg.pozY + ellenseg.meret / 2,
+                        ellenseg.meret / 2 + 1, 0, Math.PI * 2);
+                    rajzolo.stroke();
+                } else {
+                    rajzolo.strokeRect(ellenseg.pozX - 1, ellenseg.pozY - 1,
+                        ellenseg.meret + 2, ellenseg.meret + 2);
+                }
+                rajzolo.restore();
+            }
+
+            if (jatekosAllapot === "bouncing") {
+                for (const pont of pattogasNyomvonal) {
+                    rajzolo.globalAlpha = Math.max(0, 1 - pont.eletkor / 0.65) * 0.38;
+                    rajzolo.fillStyle = "#ffcc33";
+                    rajzolo.beginPath();
+                    rajzolo.arc(pont.pozX, pont.pozY, Math.max(2, 6 - pont.eletkor * 5), 0, Math.PI * 2);
+                    rajzolo.fill();
+                }
+                rajzolo.globalAlpha = 1;
+            }
+
+            const pulzusUjratoltVillog = pulseReadyFlashRemaining > 0 && !CSOKKENTETT_MOZGAS &&
+                Math.floor((PULSE_READY_FLASH_DURATION - pulseReadyFlashRemaining) /
+                    PULSE_READY_FLASH_INTERVAL) % 2 === 0;
+            const villog = pulzusUjratoltVillog || (serulhetetlensegHatralevoIdo > 0 &&
+                Math.floor(serulhetetlensegHatralevoIdo / INVULNERABILITY_FLASH_INTERVAL) % 2 === 0);
+            if (!villog) {
+                rajzolo.fillStyle = jatekosAllapot === "bouncing" ? "#ffcc33" : jatekos.szin;
+                rajzolo.shadowBlur = jatekosAllapot === "bouncing" ? 18 : 10;
+                rajzolo.shadowColor = jatekosAllapot === "bouncing" ? "#ffcc33" : jatekos.szin;
+                rajzolo.fillRect(jatekos.pozX, jatekos.pozY, jatekos.meret, jatekos.meret);
+                rajzolo.shadowBlur = 0;
+                rajzolo.strokeStyle = "#fff";
+                rajzolo.lineWidth = 2;
+                rajzolo.strokeRect(jatekos.pozX - 1, jatekos.pozY - 1, jatekos.meret + 2, jatekos.meret + 2);
+                if (pajzsToltesek > 0) {
+                    rajzolo.strokeStyle = "#ffcc33";
+                    rajzolo.lineWidth = 2;
+                    rajzolo.beginPath();
+                    rajzolo.arc(jatekos.pozX + jatekos.meret / 2, jatekos.pozY + jatekos.meret / 2, 14, 0, Math.PI * 2);
+                    rajzolo.stroke();
+                }
+                rajzolo.shadowBlur = 0;
+            }
+            if (pulseReadyFlashRemaining > 0) {
+                rajzolo.save();
+                rajzolo.globalAlpha = CSOKKENTETT_MOZGAS ? 0.72 : 0.95;
+                rajzolo.strokeStyle = "#00ffcc";
+                rajzolo.shadowColor = "#00ffcc";
+                rajzolo.shadowBlur = 14;
+                rajzolo.lineWidth = 2;
+                rajzolo.strokeRect(jatekos.pozX - 4, jatekos.pozY - 4,
+                    jatekos.meret + 8, jatekos.meret + 8);
+                rajzolo.restore();
+            }
+            rajzolo.restore();
+            if (jatekosEffektIdo > 0) {
+                const effektArany = jatekosEffektIdo / (jatekosEffektTipus === "bounce" ? 0.85 : 1.1);
+                const effektSzin = jatekosEffektTipus === "bounce" ? "#ffcc33" : "#36a3ff";
+                const jatekosKozepX = jatekos.pozX + jatekos.meret / 2;
+                const jatekosKozepY = jatekos.pozY + jatekos.meret / 2;
+                rajzolo.save();
+                rajzolo.translate(jatekosKozepX, jatekosKozepY);
+                rajzolo.globalAlpha = Math.max(0, effektArany);
+                rajzolo.strokeStyle = effektSzin;
+                rajzolo.shadowColor = effektSzin;
+                rajzolo.shadowBlur = 12;
+                rajzolo.lineWidth = 2;
+                rajzolo.beginPath();
+                rajzolo.arc(0, 0, 13 + (1 - effektArany) * 21, 0, Math.PI * 2);
+                rajzolo.stroke();
+                rajzolo.shadowBlur = 0;
+                rajzolo.font = "bold 11px Courier New";
+                rajzolo.textAlign = "center";
+                rajzolo.fillStyle = effektSzin;
+                rajzolo.fillText(jatekosEffektTipus === "bounce" ? "BOUNCE BONUS" : "COMEBACK x1.5",
+                    0, -23 - (1 - effektArany) * 12);
+                rajzolo.restore();
+            }
+            if (jatekAllapot === "PLAYING" && pulseEffectRemaining > 0) {
+                const pulzusArany = Math.min(1, pulseEffectElapsed / BOUNCE_PULSE_DURATION);
+                rajzolo.save();
+                rajzolo.globalAlpha = Math.max(0, 1 - pulzusArany);
+                rajzolo.strokeStyle = "#36a3ff";
+                rajzolo.shadowColor = "#36a3ff";
+                rajzolo.shadowBlur = 16;
+                rajzolo.lineWidth = 4;
+                rajzolo.beginPath();
+                rajzolo.arc(jatekos.pozX + jatekos.meret / 2,
+                    jatekos.pozY + jatekos.meret / 2, pulzusArany * BOUNCE_PULSE_RADIUS, 0, Math.PI * 2);
+                rajzolo.stroke();
+                rajzolo.restore();
+            }
+            if (jatekAllapot === "PLAYING" && perfectNodeEffectRemaining > 0) {
+                const effektArany = perfectNodeEffectRemaining / PERFECT_NODE_EFFECT_DURATION;
+                rajzolo.save();
+                rajzolo.globalAlpha = effektArany;
+                rajzolo.strokeStyle = "#fff";
+                rajzolo.shadowColor = "#00ffcc";
+                rajzolo.shadowBlur = 18;
+                rajzolo.lineWidth = 3;
+                rajzolo.beginPath();
+                rajzolo.arc(perfectNodeEffectX, perfectNodeEffectY,
+                    aktivZonak[aktivZonaIndex] ? aktivZonak[aktivZonaIndex].sugar * (1.15 - effektArany * 0.15) : 72,
+                    0, Math.PI * 2);
+                rajzolo.stroke();
+                rajzolo.fillStyle = "#fff";
+                rajzolo.font = "bold 15px Courier New";
+                rajzolo.textAlign = "center";
+                rajzolo.fillText(perfectNodeEffectText, perfectNodeEffectX, perfectNodeEffectY - 34);
+                rajzolo.restore();
+            }
+            if (jatekAllapot === "PLAYING" && bounceCombo > 1) {
+                rajzolo.save();
+                rajzolo.fillStyle = "#ffcc33";
+                rajzolo.font = "bold 11px Courier New";
+                rajzolo.textAlign = "center";
+                rajzolo.fillText(`COMBO x${bounceCombo}`,
+                    jatekos.pozX + jatekos.meret / 2, jatekos.pozY - 10);
+                rajzolo.restore();
+            }
+        }
+
+        rajzolo.restore();
+        if (jatekAllapot === "PLAYING" && jatekMod === "labyrinth") labirintusIranyjelzotRajzol();
+        miniTerkepRajzol(aktualisKepElteltIdo);
+        if (hibaEffektHatralevoIdo > 0 && jatekAllapot === "PLAYING") {
+            rajzolo.save();
+            rajzolo.globalAlpha = hibaEffektErossege * GLITCH_OPACITY_FACTOR;
+            const glitchFrame = Math.floor(performance.now() / (GLITCH_FRAME_INTERVAL * 1000));
+            for (let ciklusIndex = 0; ciklusIndex < 7; ciklusIndex++) {
+                const seed = Math.sin(glitchFrame * 12.9898 + ciklusIndex * 78.233) * 43758.5453;
+                const veletlen = seed - Math.floor(seed);
+                rajzolo.fillStyle = ciklusIndex % 2 === 0 ? "#00ffcc" : "#ff3366";
+                rajzolo.fillRect(veletlen * 18 - 9, veletlen * vaszon.height,
+                    vaszon.width, veletlen * 4 + 1);
+            }
+            rajzolo.restore();
+        }
+    }
+
+    function labirintusIranyjelzotRajzol() {
+        const zona = aktivZonak[aktivZonaIndex];
+        if (!zona) return;
+        const celX = zona.pozX - kameraX;
+        const celY = zona.pozY - kameraY;
+        const most = performance.now();
+        const eltelt = iranyjelzoFrissitesIdo
+            ? Math.min(0.05, Math.max(0, (most - iranyjelzoFrissitesIdo) / 1000))
+            : 1 / 60;
+        iranyjelzoFrissitesIdo = most;
+        const jatekosX = jatekos.pozX + jatekos.meret / 2;
+        const jatekosY = jatekos.pozY + jatekos.meret / 2;
+        const jatekosNodeban = Math.hypot(jatekosX - zona.pozX, jatekosY - zona.pozY) <=
+            Math.max(0, zona.sugar - jatekos.meret / 2);
+        const nodeLathato = celX >= 0 && celX <= vaszon.width && celY >= 0 && celY <= vaszon.height;
+        const celAtlatszatlansag = nodeLathato || jatekosNodeban ? 0 : 1;
+        iranyjelzoAtlatszatlansag += (celAtlatszatlansag - iranyjelzoAtlatszatlansag) *
+            Math.min(1, eltelt / IRANYJELZO_ATMENET_IDO);
+        if (iranyjelzoAtlatszatlansag < 0.015) return;
+
+        const marg = 34;
+        const kozepX = vaszon.width / 2;
+        const kozepY = vaszon.height / 2;
+        const iranyX = celX - kozepX;
+        const iranyY = celY - kozepY;
+        const canvasTeglalap = vaszon.getBoundingClientRect();
+        const skalaX = vaszon.width / Math.max(1, canvasTeglalap.width);
+        const skalaY = vaszon.height / Math.max(1, canvasTeglalap.height);
+        const hudTeglalap = document.getElementById("ui").getBoundingClientRect();
+        const vezerloTeglalap = document.querySelector(".controls").getBoundingClientRect();
+        const biztonsagosBal = marg;
+        const biztonsagosJobb = vaszon.width - marg;
+        let biztonsagosFelso = Math.max(marg, (hudTeglalap.bottom - canvasTeglalap.top) * skalaY + 12);
+        let biztonsagosAlso = Math.min(vaszon.height - marg - 30,
+            (vezerloTeglalap.top - canvasTeglalap.top) * skalaY - 30);
+        if (biztonsagosFelso > biztonsagosAlso) {
+            biztonsagosFelso = marg;
+            biztonsagosAlso = vaszon.height - marg - 30;
+        }
+        const xArany = Math.abs(iranyX) > 0
+            ? (iranyX > 0 ? biztonsagosJobb - kozepX : biztonsagosBal - kozepX) / iranyX
+            : Infinity;
+        const yArany = Math.abs(iranyY) > 0
+            ? (iranyY > 0 ? biztonsagosAlso - kozepY : biztonsagosFelso - kozepY) / iranyY
+            : Infinity;
+        const arany = Math.max(0, Math.min(xArany > 0 ? xArany : Infinity,
+            yArany > 0 ? yArany : Infinity));
+        let nyilX = kozepX + iranyX * arany;
+        let nyilY = kozepY + iranyY * arany;
+        nyilX = Math.max(biztonsagosBal, Math.min(biztonsagosJobb, nyilX));
+        nyilY = Math.max(biztonsagosFelso, Math.min(biztonsagosAlso, nyilY));
+        const takaroTeglalapok = [hudTeglalap, vezerloTeglalap].map((teglalap) => ({
+            left: (teglalap.left - canvasTeglalap.left) * skalaX - 18,
+            right: (teglalap.right - canvasTeglalap.left) * skalaX + 18,
+            top: (teglalap.top - canvasTeglalap.top) * skalaY - 18,
+            bottom: (teglalap.bottom - canvasTeglalap.top) * skalaY + 18
+        }));
+        if (document.body.classList.contains("touch-enabled")) {
+            for (const id of ["joystick", "pulse-btn"]) {
+                const vezerlo = document.getElementById(id);
+                if (getComputedStyle(vezerlo).display !== "none") {
+                    const teglalap = vezerlo.getBoundingClientRect();
+                    takaroTeglalapok.push({
+                        left: (teglalap.left - canvasTeglalap.left) * skalaX - 18,
+                        right: (teglalap.right - canvasTeglalap.left) * skalaX + 18,
+                        top: (teglalap.top - canvasTeglalap.top) * skalaY - 18,
+                        bottom: (teglalap.bottom - canvasTeglalap.top) * skalaY + 18
+                    });
+                }
+            }
+        }
+        const terkep = document.getElementById("mini-map");
+        if (terkep.style.display !== "none") {
+            const terkepRect = terkep.getBoundingClientRect();
+            takaroTeglalapok.push({
+                left: (terkepRect.left - canvasTeglalap.left) * skalaX - 18,
+                right: (terkepRect.right - canvasTeglalap.left) * skalaX + 18,
+                top: (terkepRect.top - canvasTeglalap.top) * skalaY - 18,
+                bottom: (terkepRect.bottom - canvasTeglalap.top) * skalaY + 18
+            });
+        }
+        const nyilTakart = (x, y) => takaroTeglalapok.some((teglalap) =>
+            x >= teglalap.left && x <= teglalap.right && y >= teglalap.top && y <= teglalap.bottom);
+        if (nyilTakart(nyilX, nyilY)) {
+            const fuggolegesSzel = Math.min(Math.abs(nyilX - biztonsagosBal),
+                Math.abs(nyilX - biztonsagosJobb)) <
+                Math.min(Math.abs(nyilY - biztonsagosFelso), Math.abs(nyilY - biztonsagosAlso));
+            const jobbanakTunoPontok = [0, -38, 38, -76, 76].map((eltolas) => ({
+                x: fuggolegesSzel ? nyilX : Math.max(biztonsagosBal, Math.min(biztonsagosJobb, nyilX + eltolas)),
+                y: fuggolegesSzel ? Math.max(biztonsagosFelso, Math.min(biztonsagosAlso, nyilY + eltolas)) : nyilY
+            }));
+            const szabadPont = jobbanakTunoPontok.find((pont) => !nyilTakart(pont.x, pont.y));
+            if (szabadPont) {
+                nyilX = szabadPont.x;
+                nyilY = szabadPont.y;
+            }
+        }
+
+        const tavolsag = Math.round(Math.hypot(
+            zona.pozX - (jatekos.pozX + jatekos.meret / 2),
+            zona.pozY - (jatekos.pozY + jatekos.meret / 2)
+        ) / 100);
+        const pulzalas = 0.78 + Math.sin(most / 220) * 0.16;
+        const atlatszatlansag = iranyjelzoAtlatszatlansag * pulzalas;
+        rajzolo.save();
+        rajzolo.translate(nyilX, nyilY);
+        rajzolo.rotate(Math.atan2(iranyY, iranyX));
+        rajzolo.globalAlpha = atlatszatlansag;
+        rajzolo.fillStyle = "#36a3ff";
+        rajzolo.shadowColor = "#36a3ff";
+        rajzolo.shadowBlur = 12;
+        rajzolo.beginPath();
+        rajzolo.moveTo(13, 0);
+        rajzolo.lineTo(-8, -8);
+        rajzolo.lineTo(-4, 0);
+        rajzolo.lineTo(-8, 8);
+        rajzolo.closePath();
+        rajzolo.fill();
+        rajzolo.restore();
+        rajzolo.save();
+        rajzolo.globalAlpha = atlatszatlansag;
+        rajzolo.fillStyle = "#fff";
+        rajzolo.font = "bold 11px Courier New";
+        rajzolo.textAlign = "center";
+        rajzolo.shadowColor = "#000";
+        rajzolo.shadowBlur = 4;
+        const iranySzoveg = `NODE ${tavolsag}m`;
+        const szovegFeleSzelesseg = rajzolo.measureText(iranySzoveg).width / 2;
+        const szovegX = Math.max(szovegFeleSzelesseg + 6,
+            Math.min(vaszon.width - szovegFeleSzelesseg - 6, nyilX));
+        rajzolo.fillText(iranySzoveg, szovegX, nyilY + 25);
+        rajzolo.restore();
+    }
+
+    let elozoKepIdopont = 0;
+    document.addEventListener("fullscreenchange", () => {
+        teljesKepernyoGombFrissit();
+        ablakAtmeretezesKezeles();
+    });
+    erintosVezerlestIndit();
+    nemitasAllapotFrissit();
+    crtAllapotFrissit();
+    teljesKepernyoGombFrissit();
+    achievementListaFrissit();
+    tarolasAllapotFrissit();
+    modValasztoFrissit();
+    menuRekordokFrissit();
+    function jatekCiklus() {
+        const aktualisIdopont = performance.now();
+        const elteltIdo = elozoKepIdopont ? (aktualisIdopont - elozoKepIdopont) / 1000 : 0;
+        aktualisKepElteltIdo = Math.min(0.05, elteltIdo);
+        elozoKepIdopont = aktualisIdopont;
+        if (jatekAllapot === "CINEMATIC") {
+            victoryCinematicFrissit(aktualisKepElteltIdo);
+        } else if (jatekAllapot === "LEVEL_CLEAR") {
+            levelClearHatralevo = Math.max(0, levelClearHatralevo - aktualisKepElteltIdo);
+            if (levelClearHatralevo === 0) levelClearSkip();
+        } else if (jatekAllapot === "PLAYING" && hitStopRemaining > 0) {
+            hitStopRemaining = Math.max(0, hitStopRemaining - aktualisKepElteltIdo);
+        } else {
+            jatekFrissit(aktualisKepElteltIdo);
+        }
+        rajzol();
+        requestAnimationFrame(jatekCiklus);
+    }
+
+    jatekCiklus();
+</script>
+
+</body>
+</html>
